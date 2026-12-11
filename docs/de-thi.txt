@@ -1,0 +1,76 @@
+Final Project: Document-Aware AI Agent with
+Multi-Step Reasoning
+Overview
+This final project is designed to evaluate your practical understanding of RAG (Retrieval-Augmented
+Generation), Tool Design, and Agentic Workflows. You will build an AI Assistant capable of ingesting
+documents, reasoning through user queries step-by-step, and using custom tools you design to fetch the
+right information.
+Important Notes: * Provided Models: The Large Language Model (LLM) and the Embedding Model
+required for this project will be provided to you. You do not need to bring your own API keys for these
+base models. * Frameworks & Libraries: You are completely free to use any Python libraries or
+frameworks you prefer to build your system. However, we strongly suggest using LangChain or
+LangGraph. These are currently the most highly requested frameworks by users and employers in the
+industry. Mastering them will give you a significant advantage in real-world AI projects.
+PART 1: CORE REQUIREMENTS (MANDATORY)
+Everyone must complete this section. This proves you understand the fundamental mechanics of RAG
+and AI Agents.
+1. File Indexing & Vector Database
+You must build a pipeline to ingest raw files (PDFs, TXT, or Markdown) and prepare them for retrieval. *
+Chunking: Implement a text splitting strategy. You must be able to explain your logic (e.g., why you
+chose a specific chunk size and overlap). * Embedding: Use the provided embedding model to
+convert your text chunks into vectors. * Storage: Store the embeddings and document metadata into a
+Vector Store (e.g., ChromaDB, FAISS, or Qdrant).
+2. Custom Retrieval Tools Design
+You must design and implement specific Python functions and wrap them as Tools that the LLM can
+invoke to retrieve data. * You decide the architecture: We will not specify exactly what tools you must
+build. It is up to you to design the right set of retrieval tools so the Agent can effectively navigate the data.
+* Hint: Think about how the Agent will know what files are available, how it will search inside a specific
+file versus all files, and how it will extract the context it needs.
+3. Multi-Step AI Agent (Agentic Workflow)
+Using the provided LLM, you must build an Agent that can reason through multiple steps. * Complete
+Implementation Freedom: You can implement this workflow however you see fit. Whether you choose
+to use a built-in ReAct Agent, design custom nodes and edges in LangGraph, or write your own
+custom Python reasoning loop, the choice is yours. * The only restriction: You cannot just use a
+simple, single-pass standard RAG chain. The system must demonstrate an iterative "thought -> action/
+tool -> observation" loop. * Multi-Step Reasoning Example: * User: "What is the holiday policy in the
+employee handbook, and how does it compare to the standard labor law document?" * Step 1 (Thought/
+Action): The agent uses a tool you designed to check if it has documents related to both topics. * Step 2
+(Thought/Action): The agent uses another tool to extract holiday policies specifically from the employee
+handbook. * Step 3 (Thought/Action): The agent queries the labor law document for its corresponding
+policies. * Step 4 (Final Answer): The agent synthesizes the retrieved information from both sources and
+answers the user.
+PART 2: ADVANCED TRACK (OPTIONAL / BONUS)
+Choose one or more of these features to implement if you want to push your system to the next level and
+earn bonus points.
+Bonus A: Fusion RAG (Advanced Retrieval)
+Standard RAG often fails if the user's query is poorly worded. Implement RAG-Fusion to fix this: 1.
+Multi-Query Generation: Make the LLM rewrite the user's single query into 3-4 different variations. 2.
+Multi-Search: Run vector searches for all variations simultaneously. 3. Reciprocal Rank Fusion (RRF):
+Combine and re-rank the results based on their positions across all searches to get the most relevant
+context before generating the final answer.
+Bonus B: Model Context Protocol (MCP) Integration
+Instead of hardcoding your retrieval tools directly into the Agent's Python script, decouple them: 1. Build
+an MCP Server that hosts the custom retrieval tools you designed in Part 1. 2. Configure your AI Agent
+as an MCP Client that connects to this server, discovers the tools dynamically, and uses them over the
+standard MCP protocol.
+Bonus C: Agent-to-Agent Collaboration (Multi-Agent)
+Split the monolithic agent into a team of specialized agents: 1. Researcher Agent: Dedicated entirely to
+figuring out search queries, navigating the vector store using your tools, and extracting raw facts. 2.
+Writer/Synthesizer Agent: Takes the raw facts from the Researcher Agent, formats them nicely,
+ensures the tone is correct, and delivers the final response to the user. Requirement: Demonstrate clear
+communication and hand-off between these agents.
+SUBMISSION & EVALUATION
+This project will be evaluated through a Live Demo and Q&A session. You do not need to submit a pre-
+recorded video, but you must be ready to present and defend your working system live.
+1. Live Demonstration
+Run Scenarios: You will share your screen and run your AI Agent live. We will provide test queries
+(some straightforward, some tricky) to see how your agent handles them in real-time.
+Show the Thought Process: Your application (whether via terminal logs, Jupyter Notebook, or a
+simple UI like Streamlit) MUST display the internal reasoning steps. We need to clearly see which
+tools were called, the inputs/outputs of those tools, and the Agent's decision-making process before
+the final answer is given.
+2. Technical Q&A (Defense)
+Be prepared to explain your code, architectural choices, and the reasoning behind them.
+Example topics: Why did you choose your specific chunking strategy? How did you design your
+custom retrieval tools? If you used LangGraph, explain how your nodes and edges interact. If you
+used ReAct, explain how the prompt drives the tool execution

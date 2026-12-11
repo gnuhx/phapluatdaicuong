@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trợ lý văn bản pháp luật – kiến trúc tổng thể</title>
+<style>
+:root{--bg:#faf9f6;--card:#fff;--ink:#1f1e1c;--muted:#6b6a65;--line:#d9d6cc;--edge:#9a988f;--hi:#d85a30}
+@media (prefers-color-scheme:dark){:root{--bg:#1c1c1a;--card:#262624;--ink:#eeece6;--muted:#a3a19a;--line:#3d3c38;--edge:#6b6a65;--hi:#f0997b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1240px;margin:0 auto;padding:32px 20px 56px}
+h1{font-size:28px;font-weight:600;margin:0 0 6px}
+.lead{color:var(--muted);max-width:860px;margin:0 0 18px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px;align-items:center}
+button{font:inherit;font-size:14px;padding:6px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.on{border-color:var(--hi);color:var(--hi)}
+.wrap{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+svg{width:100%;height:auto;display:block}
+svg text{fill:currentColor;font-family:system-ui,sans-serif}
+.blk{cursor:pointer;transition:opacity .25s}
+.blk:hover polygon{filter:brightness(1.08)}
+.edge{stroke:var(--edge);stroke-width:1.4;fill:none;transition:opacity .25s,stroke .25s}
+.edge.hi{stroke:var(--hi);stroke-width:2.2}
+.dim{opacity:.18}
+.lg{display:flex;flex-wrap:wrap;gap:16px;font-size:13px;color:var(--muted);margin:10px 4px 0}
+.lg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+#det{margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 18px;min-height:96px}
+#det h3{margin:0 0 4px;font-size:17px}
+#det p{margin:0 0 6px;color:var(--muted)}
+code,.pill{font:12.5px ui-monospace,Menlo,Consolas,monospace}
+.pill{display:inline-block;background:#faece7;color:#712b13;border-radius:999px;padding:1px 9px;margin:2px 4px 0 0}
+@media (prefers-color-scheme:dark){.pill{background:#712b13;color:#faece7}}
+</style>
+</head>
+<body>
+<main>
+<h1>Trợ lý văn bản pháp luật – kiến trúc tổng thể</h1>
+<p class="lead">Hàng trên: nạp văn bản (chạy khi có file mới, 3 điểm người duyệt). Hàng dưới: hỏi đáp multi-agent, tool chạy trên MCP server. Ở giữa: MongoDB Atlas, nơi duy nhất lưu dữ liệu. Bấm từng khối để xem chi tiết, bấm nút để chạy luồng.</p>
+<div class="bar">
+<button data-m="all" class="on">Toàn bộ</button>
+<button data-m="ing">① Nạp văn bản</button>
+<button data-m="q">② Hỏi đáp</button>
+<button data-m="aft">③ Sau câu trả lời</button>
+</div>
+<div class="wrap"><svg id="s" viewBox="0 70 1180 510" role="img" aria-label="Sơ đồ isometric: pipeline nạp văn bản, MongoDB Atlas, và pipeline hỏi đáp multi-agent với MCP server"></svg>
+<div class="lg">
+<span><i style="background:#B3B3B3"></i>Giao diện / dữ liệu</span>
+<span><i style="background:#7F77DD"></i>Workflow (code)</span>
+<span><i style="background:#EF9F27"></i>Agent (LLM tự quyết)</span>
+<span><i style="background:#F0997B"></i>Tool trên MCP server</span>
+<span><i style="background:#1D9E75"></i>MongoDB Atlas</span>
+<span><i style="background:#D4537E;border-radius:50%"></i>Điểm người duyệt (interrupt)</span>
+<span><b style="color:#378ADD;font-size:12px">LLM</b> gọi OpenAI</span>
+</div></div>
+<div id="det"><h3>Bấm vào một khối</h3><p>Mỗi khối ghi rõ làm gì, thư viện, card Trello liên quan.</p></div>
+</main>
+<script>
+const C={gray:["#D1D1D1","#B3B3B3","#878787"],purple:["#AFA9EC","#7F77DD","#534AB7"],amber:["#FAC775","#EF9F27","#BA7517"],coral:["#F5C4B3","#F0997B","#D85A30"],teal:["#5DCAA5","#1D9E75","#0F6E56"]};
+const K=40,OX=150,OY=150;
+const P=(x,y,z=0)=>[OX+(x-y)*K*.866,OY+(x+y)*K*.5-z];
+const Q=(u,v,z=0)=>P(u+v,v-u,z);
+const N={
+f:{x:0,y:0,c:"gray",h:26,t:"File PDF / MD",s:"data/raw · S3",m:"ing",d:"File gốc. Upload qua trang Tài liệu hoặc chép vào data/raw. Bản gốc lưu S3 để không mất khi thay container.",l:["boto3","hashlib (SHA-256)"]},
+ld:{x:2,y:-2,c:"purple",h:34,t:"Loader + kiểm chữ",s:"PyMuPDF · OCR",m:"ing",hitl:2,d:"Đọc PDF bằng PyMuPDF, đo chất lượng chữ từng trang (tỉ lệ dấu tiếng Việt). Trang kém → điểm duyệt ②: OCR / bỏ trang / tải bản chữ khác.",l:["pymupdf","pytesseract (vie)"]},
+nd:{x:4,y:-4,c:"purple",h:30,t:"Nhận diện văn bản",s:"loại · số hiệu · ngày",m:"ing",hitl:1,d:"Regex trang đầu: LUẬT / NGHỊ ĐỊNH / QUYẾT ĐỊNH..., số hiệu (100/2015/QH13, 5400/QĐ-UBND). Điểm duyệt ①: xác nhận hoặc sửa.",l:["re"]},
+ck:{x:6,y:-6,c:"purple",h:38,t:"Làm sạch + chunker",s:"Điều → Khoản → Điểm",m:"ing",d:"Bỏ mục lục trùng, số chú thích, tách phụ lục sửa đổi thành sua_doi. Cắt phân cấp có MAX_CHARS, giữ path + breadcrumb. Bảng phụ lục giữ dòng tiêu đề. Không gọi LLM, xem lại được trong Chunk inspector.",l:["re","lc-text-splitters (fallback)"]},
+im:{x:8,y:-8,c:"purple",h:34,llm:1,t:"Trích tác động + gợi ý",s:"impacts · suggestions",m:"ing",hitl:3,d:"LLM trích {đối tượng, tác động, nguồn: văn bản|nhận định} cho từng Điều và sinh câu gợi ý 3 tầng (chỉ giữ câu trả lời được). Điểm duyệt ③: duyệt danh sách nhóm đối tượng, 1 lần cho mỗi loại văn bản; nhóm lạ vào hàng chờ.",l:["langchain-openai","pydantic"]},
+em:{x:10,y:-10,c:"purple",h:30,llm:1,t:"Embed theo batch",s:"OpenAI embedding",m:"ing",d:"Embed 64 chunk/lần, retry khi rate limit, log token. Chỉ embed file đổi hash. Đổi embedding model = index lại toàn bộ.",l:["langchain-openai","tenacity"]},
+db:{x:16.2,y:-8.600000000000001,c:"teal",h:104,w:1.9,dd:1.9,t:"MongoDB Atlas",s:"1 collection chunks + metadata",d:"Nơi lưu duy nhất. chunks (text + embedding + metadata, Vector Search index), documents (mục lục, gợi ý), impacts (heatmap), conversations (lịch sử chat), manifest (hash). Lọc theo so_hieu, loai_van_ban, linh_vuc, con_hieu_luc.",l:["pymongo","$vectorSearch"]},
+ui:{x:7.6,y:7.6,c:"gray",h:30,t:"Streamlit",s:"Chat · Tài liệu · Inspector",m:"q",d:"Gọi thẳng graph LangGraph. st.status hiện từng bước agent; trang Tài liệu có khung duyệt ①②③ và nút 'Tự duyệt hết' cho lúc demo.",l:["streamlit","plotly"]},
+rs:{x:9.6,y:5.6,c:"amber",h:42,llm:1,t:"Researcher",s:"agent ReAct, có tool",m:"q",d:"Vòng Thought → Action → Observation, tự chọn tool, tự dừng khi đủ căn cứ (recursion_limit chặn lặp). Chỉ xuất ResearchNotes, không viết câu trả lời.",l:["langgraph","langchain-mcp-adapters"]},
+mcp:{x:11.7,y:3.5,c:"coral",h:26,w:2.1,dd:1.3,t:"MCP server",s:"4 tool · Fusion RAG",m:"q",d:"FastMCP, container riêng, chỉ server này đọc MongoDB. search_documents bên trong có Fusion RAG: 4 biến thể câu hỏi → search song song → RRF Σ1/(60+hạng).",l:["mcp (FastMCP)","asyncio"]},
+rn:{x:13.6,y:1.5999999999999996,c:"gray",h:12,t:"ResearchNotes",s:"JSON bàn giao",m:"q",d:"Hợp đồng giữa 2 agent: findings (có chunk_id) + gaps. UI hiện nguyên JSON để thấy bàn giao.",l:["pydantic"]},
+wr:{x:15.399999999999999,y:-0.20000000000000018,c:"amber",h:38,llm:1,t:"Writer",s:"không có tool",m:"q",d:"Chỉ đọc ResearchNotes, viết LegalAnswer 3 phần: Theo văn bản / Nhận định / Cần thêm nguồn + 3 câu hỏi tiếp theo.",l:["langchain-openai","pydantic"]},
+vf:{x:17.2,y:-2.0,c:"purple",h:30,t:"Verify",s:"code kiểm trích dẫn",m:"q",d:"Không dùng LLM. Mỗi căn cứ trong phần 'Theo văn bản' phải tồn tại trong MongoDB. Sai → trả Writer 1 lần, vẫn sai thì bỏ căn cứ và cảnh báo.",l:["pymongo"]},
+an:{x:19.0,y:-3.8000000000000007,c:"gray",h:26,t:"Trả lời + chart",s:"3 phần · heatmap",m:"aft",d:"Hiện câu trả lời, căn cứ bấm mở nguyên văn, và heatmap: tra impacts theo chunk_id đã trích dẫn, ô liên quan sáng lên. Không gọi thêm LLM. Lưu cả lượt vào conversations.",l:["plotly"]}
+};
+const E=[["f","ld","ing"],["ld","nd","ing"],["nd","ck","ing"],["ck","im","ing"],["im","em","ing"],["em","db","ing"],
+["ui","rs","q"],["rs","mcp","q",-6],["mcp","rs","q",-6],["mcp","db","q"],["rs","rn","q"],["rn","wr","q"],["wr","vf","q"],["vf","wr","q",-6,1],["vf","db","q"],["vf","an","q"],
+["db","an","aft",-6],["an","db","aft",-6]];
+const s=document.getElementById('s'),NS="http://www.w3.org/2000/svg";
+const el=(t,a,p=s)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p.appendChild(e);return e};
+const defs=el('defs',{});
+[["a","var(--edge)"],["ah","var(--hi)"]].forEach(([id,c])=>{const m=el('marker',{id,viewBox:"0 0 10 10",refX:8,refY:5,markerWidth:7,markerHeight:7,orient:"auto"},defs);el('path',{d:"M2 1L8 5L2 9",fill:"none",stroke:c,"stroke-width":1.6,"stroke-linecap":"round"},m)});
+const pt=a=>a.map(p=>p.join(',')).join(' ');
+function zone(x0,y0,x1,y1,label){el('polygon',{points:pt([Q(x0,y0),Q(x1,y0),Q(x1,y1),Q(x0,y1)]),fill:"none",stroke:"var(--line)","stroke-dasharray":"5 4"});const q=Q(x0,y0);el('text',{x:q[0]+6,y:q[1]-8,"font-size":12,style:"fill:var(--muted)"}).textContent=label}
+zone(-.9,-1.4,11,2.2,"① Nạp văn bản · chạy khi có file mới / đổi hash");
+zone(-.9,5.4,12.4,9.8,"② Hỏi đáp · multi-agent pipeline (graph là người quản lý)");
+zone(3,6.4,5.2,9.4,"");
+const G=el('g',{}),EG=el('g',{},G),BG=el('g',{},G);
+const edges=E.map(([a,b,m,off=0,dash])=>{const A=N[a],B=N[b];let p=P(A.x,A.y),q=P(B.x,B.y);const dx=q[0]-p[0],dy=q[1]-p[1],L=Math.hypot(dx,dy),ux=dx/L,uy=dy/L,sa=(A.w||1.4)*36,sb=(B.w||1.4)*36;
+const nx=-uy*off,ny=ux*off;p=[p[0]+ux*sa+nx,p[1]+uy*sa+ny];q=[q[0]-ux*sb+nx,q[1]-uy*sb+ny];
+const e=el('path',{d:`M${p}L${q}`,class:"edge","marker-end":"url(#a)"},EG);if(dash)e.setAttribute('stroke-dasharray','5 4');return{e,m,p,q,a,b}});
+Object.entries(N).sort((u,v)=>(u[1].x+u[1].y)-(v[1].x+v[1].y)).forEach(([id,n])=>{
+const w=(n.w||1.4)/2,d=(n.dd||1.4)/2,[c1,c2,c3]=C[n.c],x0=n.x-w,x1=n.x+w,y0=n.y-d,y1=n.y+d,h=n.h;
+const g=el('g',{class:"blk","data-id":id},BG);
+if(id==="db"){for(let i=0;i<3;i++){const z0=i*h/3,z1=z0+h/3-4;el('polygon',{points:pt([P(x0,y1,z0),P(x1,y1,z0),P(x1,y1,z1),P(x0,y1,z1)]),fill:c2,stroke:c3,"stroke-width":.5},g);el('polygon',{points:pt([P(x1,y0,z0),P(x1,y1,z0),P(x1,y1,z1),P(x1,y0,z1)]),fill:c3,stroke:c3,"stroke-width":.5},g);el('polygon',{points:pt([P(x0,y0,z1),P(x1,y0,z1),P(x1,y1,z1),P(x0,y1,z1)]),fill:c1,stroke:c3,"stroke-width":.5},g)}}
+else{el('polygon',{points:pt([P(x0,y1,0),P(x1,y1,0),P(x1,y1,h),P(x0,y1,h)]),fill:c2,stroke:c3,"stroke-width":.5},g);
+el('polygon',{points:pt([P(x1,y0,0),P(x1,y1,0),P(x1,y1,h),P(x1,y0,h)]),fill:c3,stroke:c3,"stroke-width":.5},g);
+el('polygon',{points:pt([P(x0,y0,h),P(x1,y0,h),P(x1,y1,h),P(x0,y1,h)]),fill:c1,stroke:c3,"stroke-width":.5},g);}
+if(id==="mcp")[-.6,-.2,.2,.6].forEach(o=>{const t=P(n.x+o,n.y-o,h);el('polygon',{points:pt([[t[0],t[1]-12],[t[0]+9,t[1]-7],[t[0],t[1]-2],[t[0]-9,t[1]-7]]),fill:c3,stroke:c1,"stroke-width":.6},g)});
+const top=P(n.x,n.y,h),bot=P(x1,y1,0);
+if(n.llm)el('text',{x:top[0],y:top[1]+4,"text-anchor":"middle","font-size":11,"font-weight":600,style:"fill:#185FA5"},g).textContent="LLM";
+if(n.hitl){const hp=[top[0]+20,top[1]-20];el('circle',{cx:hp[0],cy:hp[1],r:10,fill:"#D4537E"},g);el('text',{x:hp[0],y:hp[1]+4,"text-anchor":"middle","font-size":12,"font-weight":600,style:"fill:#fff"},g).textContent="①②③"[n.hitl-1]}
+el('text',{x:bot[0],y:bot[1]+16,"text-anchor":"middle","font-size":13,"font-weight":600},g).textContent=n.t;
+el('text',{x:bot[0],y:bot[1]+31,"text-anchor":"middle","font-size":11.5,style:"fill:var(--muted)"},g).textContent=n.s;
+g.addEventListener('click',()=>show(id));});
+function show(id){const n=N[id];document.getElementById('det').innerHTML=`<h3>${n.t}${n.hitl?' · điểm duyệt '+"①②③"[n.hitl-1]:''}${n.llm?' · gọi LLM':''}</h3><p>${n.d}</p>${n.l.map(x=>'<span class="pill">'+x+'</span>').join('')}`}
+const dot=el('circle',{r:6,fill:"var(--hi)",opacity:0});let run=0;
+function play(list){const my=++run;let i=0,t=0;dot.setAttribute('opacity',list.length?1:0);
+function step(){if(my!==run||!list.length)return;const e=list[i];t+=.025;if(t>=1){t=0;i=(i+1)%list.length}const p=e.p,q=e.q;dot.setAttribute('cx',p[0]+(q[0]-p[0])*t);dot.setAttribute('cy',p[1]+(q[1]-p[1])*t);requestAnimationFrame(step)}step()}
+function mode(m){document.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
+const act=new Set(m==="all"?[]:E.map((x,i)=>x[2]===m?i:-1).filter(i=>i>=0));
+edges.forEach((x,i)=>{const on=m==="all"||act.has(i);x.e.classList.toggle('dim',!on);x.e.classList.toggle('hi',m!=="all"&&on);x.e.setAttribute('marker-end',m!=="all"&&on?'url(#ah)':'url(#a)')});
+const used=new Set();edges.forEach((x,i)=>{if(m==="all"||act.has(i)){used.add(x.a);used.add(x.b)}});
+document.querySelectorAll('.blk').forEach(g=>g.classList.toggle('dim',m!=="all"&&!used.has(g.dataset.id)));
+play(m==="all"?[]:edges.filter((x,i)=>act.has(i)))}
+document.querySelectorAll('button').forEach(b=>b.onclick=()=>mode(b.dataset.m));
+</script>
+</body>
+</html>

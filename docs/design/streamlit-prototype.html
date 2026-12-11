@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trợ lý Luật Lao động – prototype Streamlit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Code+Pro:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--primary:#ff4b4b;--text:#31333f;--muted:rgba(49,51,63,.6);--sb:#f0f2f6;--border:rgba(49,51,63,.2);--soft:#f0f2f6;--code:#f8f9fb;
+--ok-bg:#dff5e3;--ok:#177233;--info-bg:#e6f0fb;--info:#0f4c81;--warn-bg:#fff6dd;--warn:#926c05;--err-bg:#fde7e9;--err:#9b1c1c}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:16px/1.6 "Source Sans 3","Source Sans Pro",system-ui,sans-serif;color:var(--text);background:#fff}
+code,pre,.mono{font-family:"Source Code Pro",ui-monospace,Menlo,monospace}
+button{font:inherit}
+.app{display:flex;min-height:100vh}
+/* sidebar */
+.sb{width:300px;flex:0 0 300px;background:var(--sb);padding:24px 20px 40px;position:sticky;top:0;height:100vh;overflow-y:auto}
+.nav a{display:flex;gap:10px;align-items:center;padding:4px 10px;border-radius:6px;color:var(--text);text-decoration:none;font-size:15px;cursor:pointer}
+.nav a:hover{background:rgba(151,166,195,.15)}
+.nav a.on{background:rgba(151,166,195,.25);font-weight:600}
+.nav{padding-bottom:16px;margin-bottom:16px;border-bottom:1px solid var(--border)}
+.sb h3{font-size:17px;font-weight:600;margin:18px 0 8px}
+.sb .doc{font-size:14px;padding:2px 0;display:flex;gap:6px}
+.sb .cap{font-size:14px;color:var(--muted)}
+.widget{margin:12px 0 14px}
+.widget label.l{display:block;font-size:14px;margin-bottom:6px}
+.tog{display:flex;align-items:center;gap:10px;font-size:14px;cursor:pointer;user-select:none}
+.tog .tr{width:36px;height:20px;border-radius:10px;background:#d5dae5;position:relative;transition:.2s}
+.tog .tr::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.2s}
+.tog.on .tr{background:var(--primary)}.tog.on .tr::after{left:18px}
+.radio label{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer;margin:4px 0}
+.radio input{accent-color:var(--primary);width:16px;height:16px}
+input[type=range]{width:100%;accent-color:var(--primary)}
+.slv{font-size:14px;color:var(--primary);font-weight:600}
+/* main */
+main{flex:1;min-width:0;display:flex;flex-direction:column}
+.top{display:flex;justify-content:flex-end;gap:8px;padding:10px 16px;font-size:13px;color:var(--muted)}
+.top button{border:1px solid var(--border);background:#fff;border-radius:8px;padding:3px 10px;cursor:pointer;font-size:13px;color:var(--text)}
+.top button.on{border-color:#6c4cff;color:#6c4cff}
+.block{max-width:760px;width:100%;margin:0 auto;padding:0 24px 140px}
+h1{font-size:40px;font-weight:700;margin:8px 0 4px;letter-spacing:-.5px}
+h2{font-size:28px;font-weight:600;margin:20px 0 8px}
+.caption{font-size:14px;color:var(--muted)}
+.stbtn{border:1px solid var(--border);background:#fff;color:var(--text);border-radius:8px;padding:6px 14px;cursor:pointer;font-size:15px;text-align:left}
+.stbtn:hover{border-color:var(--primary);color:var(--primary)}
+.stbtn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btnrow{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.alert{border-radius:8px;padding:12px 16px;font-size:15px;margin:10px 0}
+.alert.info{background:var(--info-bg);color:var(--info)}.alert.ok{background:var(--ok-bg);color:var(--ok)}.alert.warn{background:var(--warn-bg);color:var(--warn)}
+/* chat */
+.msg{display:flex;gap:14px;padding:14px 0}
+.av{width:32px;height:32px;border-radius:8px;flex:0 0 32px;display:flex;align-items:center;justify-content:center;font-size:18px}
+.av.u{background:#ff4b4b}.av.a{background:#ffbd45}
+.mb{flex:1;min-width:0}
+.status{border:1px solid var(--border);border-radius:8px;margin:4px 0 10px}
+.status .hd{display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;font-size:15px}
+.status .hd .chev{margin-left:auto;color:var(--muted);transition:.2s}
+.status.closed .bd{display:none}.status.closed .chev{transform:rotate(180deg)}
+.status .bd{border-top:1px solid var(--border);padding:10px 14px;font-size:14px}
+.spin{width:16px;height:16px;border:2px solid #d5dae5;border-top-color:var(--primary);border-radius:50%;animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.ok-ic{color:#21c354;font-weight:700}
+.step{margin:4px 0 10px}
+.step .k{font-weight:600}
+pre.code{background:var(--code);border-radius:8px;padding:10px 12px;font-size:13px;line-height:1.5;margin:6px 0;white-space:pre-wrap;word-break:break-word;color:#31333f}
+.json{background:var(--code);border-radius:8px;padding:10px 12px;font-size:13px;white-space:pre-wrap}
+.exp{border:1px solid var(--border);border-radius:8px;margin:6px 0}
+.exp .hd{padding:8px 14px;cursor:pointer;display:flex;gap:8px;font-size:15px}
+.exp .hd::after{content:"⌄";margin-left:auto;color:var(--muted)}
+.exp .bd{display:none;border-top:1px solid var(--border);padding:8px 14px;font-size:14px}
+.exp.open .bd{display:block}
+.chatin{position:fixed;bottom:0;left:300px;right:0;background:#fff;padding:14px 24px 22px}
+.chatin .box{max-width:712px;margin:0 auto;display:flex;align-items:center;background:var(--soft);border-radius:10px;padding:4px 6px 4px 16px;border:1px solid transparent}
+.chatin .box:focus-within{border-color:var(--primary)}
+.chatin input{flex:1;border:0;background:transparent;font:inherit;font-size:15px;padding:10px 0;outline:none;color:var(--text)}
+.chatin button{border:0;background:transparent;font-size:20px;cursor:pointer;color:var(--muted);padding:4px 10px}
+.chatin button:hover{color:var(--primary)}
+/* docs + table */
+.drop{border:1px dashed rgba(49,51,63,.35);background:var(--soft);border-radius:8px;padding:18px;display:flex;align-items:center;gap:16px;margin:8px 0}
+.drop .t{flex:1;font-size:14px}.drop .t b{display:block;font-size:15px;font-weight:600}
+.prog{height:8px;background:#e6e9ef;border-radius:4px;overflow:hidden;margin:6px 0}
+.prog div{height:100%;background:var(--primary);width:0;transition:width .4s}
+table.df{width:100%;border-collapse:collapse;font-size:14px;margin:8px 0;border:1px solid var(--border)}
+table.df th{background:#fafafa;font-weight:600;text-align:left;padding:6px 10px;border-bottom:1px solid var(--border);color:var(--muted);font-size:13px}
+table.df td{padding:6px 10px;border-bottom:1px solid rgba(49,51,63,.08)}
+table.df tr.sel td{background:#fff1f1}
+table.df tbody tr{cursor:pointer}table.df tbody tr:hover td{background:#f7f8fa}
+.row{display:flex;gap:16px;flex-wrap:wrap}.row>*{flex:1;min-width:200px}
+select,input.ti{width:100%;font:inherit;font-size:15px;padding:8px 10px;border-radius:8px;border:1px solid transparent;background:var(--soft);color:var(--text)}
+.metric{background:transparent}.metric .lbl{font-size:14px;color:var(--muted)}.metric .val{font-size:32px;font-weight:400}
+/* spec overlay */
+.spec [data-st]{outline:1.5px dashed #6c4cff;outline-offset:2px;position:relative}
+.spec [data-st]::before{content:attr(data-st);position:absolute;top:-11px;left:6px;background:#6c4cff;color:#fff;font:500 11px/1.4 "Source Code Pro",monospace;padding:0 6px;border-radius:4px;z-index:5;white-space:nowrap;pointer-events:none}
+.hist{display:block;width:100%;text-align:left;border:0;background:transparent;border-radius:6px;padding:5px 10px;cursor:pointer;color:var(--text);font-size:14px}
+.hist:hover{background:rgba(151,166,195,.15)}.hist.on{background:rgba(151,166,195,.25);font-weight:600}
+.hist small{display:block;font-weight:400;color:var(--muted);font-size:12px}
+.hide{display:none!important}
+@media (max-width:800px){.sb{display:none}.chatin{left:0}}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+<aside class="sb" data-st="st.sidebar">
+  <nav class="nav" data-st="st.navigation">
+    <a data-p="chat" class="on">💬 <span>Chat</span></a>
+    <a data-p="docs">📂 <span>Tài liệu</span></a>
+    <a data-p="chunks">🔍 <span>Chunk inspector</span></a>
+  </nav>
+  <div class="widget"><button class="stbtn primary" id="newChat" data-st="st.button → tạo thread_id mới" style="width:100%;text-align:center">➕ Cuộc chat mới</button></div>
+  <h3 data-st="st.subheader">Lịch sử</h3>
+  <div id="history" data-st="conversations.find().sort(updated, -1)"></div>
+  <h3 data-st="st.subheader">Văn bản đã nạp</h3>
+  <div id="sbDocs"></div>
+  <h3 data-st="st.subheader">Cài đặt agent</h3>
+  <div class="widget"><div class="tog on" id="fusion" data-st="st.toggle"><span class="tr"></span>Fusion RAG (multi-query + RRF)</div></div>
+  <div class="widget radio" data-st="st.radio"><label class="l">Chế độ</label>
+    <label><input type="radio" name="mode" value="single" checked> Single agent</label>
+    <label><input type="radio" name="mode" value="multi"> Multi-agent (Researcher → Writer)</label>
+  </div>
+  <div class="widget" data-st="st.slider"><label class="l">Số chunk mỗi lần search (top-k)</label>
+    <div class="slv" id="kv">5</div><input type="range" min="1" max="10" value="5" id="topk"></div>
+  <div class="widget"><button class="stbtn" id="clear" data-st="st.button → conversations.delete_one()" style="width:100%">🗑 Xoá cuộc chat đang mở</button></div>
+  <div class="cap" data-st="st.caption">Model: <span class="mono">gpt-mini (dev)</span> · DB: MongoDB Atlas<br>Token phiên này: <span id="tok">0</span></div>
+</aside>
+
+<main>
+  <div class="top"><button id="specBtn" title="Hiện tên component Streamlit trên từng phần tử">🏷 Hiện component</button><span>Deploy ⋮</span></div>
+
+  <!-- CHAT -->
+  <section id="page-chat" class="block">
+    <h1 data-st="st.title">⚖️ Trợ lý Luật Lao động</h1>
+    <p class="caption" data-st="st.caption">Hỏi về Bộ luật Lao động 2019 và sổ tay nhân viên. Agent tự tra cứu, trích dẫn Điều/Khoản và hiện từng bước suy luận.</p>
+    <div id="welcome">
+      <div class="alert info" data-st="st.info">Chọn một câu hỏi gợi ý hoặc gõ câu hỏi ở ô bên dưới.</div>
+      <div class="btnrow" id="starter" data-st="st.columns + st.button"></div>
+    </div>
+    <div id="chat" data-st="st.chat_message (lặp)"></div>
+  </section>
+
+  <!-- DOCS -->
+  <section id="page-docs" class="block hide">
+    <h1 data-st="st.title">📂 Tài liệu</h1>
+    <p class="caption" data-st="st.caption">Upload file mới để nạp vào kho. File không đổi sẽ được bỏ qua nhờ so hash, không tốn tiền embed.</p>
+    <div class="drop" data-st="st.file_uploader">
+      <div style="font-size:28px">☁️</div>
+      <div class="t"><b>Kéo thả file vào đây</b>Giới hạn 20MB mỗi file · PDF, TXT, MD</div>
+      <button class="stbtn" id="browse">Browse files</button>
+    </div>
+    <div class="tog" id="preview" data-st="st.checkbox" style="margin:6px 0 4px"><span class="tr"></span>Chỉ xem trước chunk (không embed)</div>
+    <div id="ingestBox"></div>
+    <h2 data-st="st.subheader">Kho hiện tại</h2>
+    <div class="row" data-st="st.columns + st.metric" style="margin-bottom:6px">
+      <div class="metric"><div class="lbl">Văn bản</div><div class="val" id="mDocs">0</div></div>
+      <div class="metric"><div class="lbl">Chunk</div><div class="val" id="mChunks">0</div></div>
+      <div class="metric"><div class="lbl">Embedding model</div><div class="val" style="font-size:18px;padding-top:12px" class="mono">text-embedding (small)</div></div>
+    </div>
+    <table class="df" id="docTable" data-st="st.dataframe"></table>
+  </section>
+
+  <!-- CHUNKS -->
+  <section id="page-chunks" class="block hide">
+    <h1 data-st="st.title">🔍 Chunk inspector</h1>
+    <p class="caption" data-st="st.caption">Xem hệ thống đã cắt tài liệu thành những chunk nào. Bấm một dòng để xem nguyên văn và metadata.</p>
+    <div class="row">
+      <div data-st="st.selectbox"><label class="l" style="font-size:14px">Văn bản</label><select id="fDoc"></select></div>
+      <div data-st="st.text_input"><label class="l" style="font-size:14px">Tìm theo tiêu đề / số Điều</label><input class="ti" id="fText" placeholder="vd: 113, nghỉ, thử việc"></div>
+    </div>
+    <table class="df" id="chunkTable" data-st="st.dataframe (on_select='rerun')"></table>
+    <div id="chunkDetail"></div>
+  </section>
+
+  <div class="chatin" id="chatin" data-st="st.chat_input"><div class="box"><input id="q" placeholder="Hỏi về luật lao động…" autocomplete="off"><button id="send" aria-label="Gửi">➤</button></div></div>
+</main>
+</div>
+
+<script>
+/* ================= DỮ LIỆU GIẢ LẬP ================= */
+const LAW = "45/2019/QH14", HB = "employee_handbook.pdf";
+let DOCS = [
+  { name: LAW, title: "Bộ luật Lao động 2019", type: "PDF", strategy: "theo Điều/Khoản", hieuluc: "2021-01-01", updated: "2026-12-08" },
+  { name: HB, title: "Sổ tay nhân viên ABC Tech v3.0", type: "PDF", strategy: "Recursive 800/150", hieuluc: "2026-01-01", updated: "2026-12-08" },
+  { name: "company_faq.txt", title: "FAQ ABC Tech", type: "TXT", strategy: "Recursive 800/150", hieuluc: "—", updated: "2026-12-08" },
+  { name: "it_security_policy.md", title: "Chính sách An toàn Thông tin", type: "MD", strategy: "Markdown header", hieuluc: "2026-03-01", updated: "2026-12-08" }
+];
+let CHUNKS = [
+  { id: LAW+"::D25", doc: LAW, chuong: "III", dieu: 25, title: "Thời gian thử việc", text: "Điều 25. Thời gian thử việc\nChỉ được thử việc một lần đối với một công việc, tối đa: 180 ngày (người quản lý doanh nghiệp); 60 ngày (trình độ cao đẳng trở lên); 30 ngày (trung cấp, công nhân kỹ thuật); 06 ngày làm việc (công việc khác)." },
+  { id: LAW+"::D26", doc: LAW, chuong: "III", dieu: 26, title: "Tiền lương thử việc", text: "Điều 26. Tiền lương thử việc\nÍt nhất bằng 85% mức lương của công việc đó." },
+  { id: LAW+"::D98", doc: LAW, chuong: "VI", dieu: 98, title: "Tiền lương làm thêm giờ", text: "Điều 98. Tiền lương làm thêm giờ\nNgày thường ít nhất 150%; ngày nghỉ hằng tuần ít nhất 200%; ngày lễ, tết ít nhất 300%." },
+  { id: LAW+"::D105", doc: LAW, chuong: "VII", dieu: 105, title: "Thời giờ làm việc bình thường", text: "Điều 105. Thời giờ làm việc bình thường\nKhông quá 08 giờ trong 01 ngày và không quá 48 giờ trong 01 tuần." },
+  { id: LAW+"::D107", doc: LAW, chuong: "VII", dieu: 107, title: "Làm thêm giờ", text: "Điều 107. Làm thêm giờ\nKhông quá 50% số giờ làm việc bình thường trong 01 ngày; không quá 40 giờ trong 01 tháng; không quá 200 giờ trong 01 năm (một số ngành 300 giờ)." },
+  { id: LAW+"::D112", doc: LAW, chuong: "VII", dieu: 112, title: "Nghỉ lễ, tết", text: "Điều 112. Nghỉ lễ, tết\nNgười lao động được nghỉ làm việc, hưởng nguyên lương 11 ngày lễ, tết trong năm." },
+  { id: LAW+"::D113", doc: LAW, chuong: "VII", dieu: 113, title: "Nghỉ hằng năm", text: "Điều 113. Nghỉ hằng năm\n1. Người lao động làm việc đủ 12 tháng cho một người sử dụng lao động thì được nghỉ hằng năm, hưởng nguyên lương: a) 12 ngày làm việc (điều kiện bình thường); b) 14 ngày (chưa thành niên, khuyết tật, nặng nhọc); c) 16 ngày (đặc biệt nặng nhọc)." },
+  { id: LAW+"::D114", doc: LAW, chuong: "VII", dieu: 114, title: "Ngày nghỉ hằng năm tăng thêm theo thâm niên", text: "Điều 114. Cứ đủ 05 năm làm việc cho một người sử dụng lao động thì được tăng thêm 01 ngày nghỉ hằng năm." },
+  { id: LAW+"::D115", doc: LAW, chuong: "VII", dieu: 115, title: "Nghỉ việc riêng", text: "Điều 115. Kết hôn: 03 ngày; con kết hôn: 01 ngày; cha, mẹ, vợ/chồng, con chết: 03 ngày." },
+  { id: HB+"::1.2", doc: HB, chuong: "1", dieu: null, title: "Làm thêm giờ (sổ tay)", text: "1.2. Làm thêm giờ tối đa 30 giờ mỗi tháng và 180 giờ mỗi năm." },
+  { id: HB+"::2.2", doc: HB, chuong: "2", dieu: null, title: "Phép năm (sổ tay)", text: "2.2. Nhân viên đủ 12 tháng làm việc được 15 ngày phép năm hưởng nguyên lương. Cứ đủ 3 năm làm việc được cộng thêm 01 ngày." },
+  { id: HB+"::2.4", doc: HB, chuong: "2", dieu: null, title: "Nghỉ việc riêng (sổ tay)", text: "2.4. Kết hôn 05 ngày; con kết hôn 01 ngày; cha, mẹ, vợ/chồng, con mất 03 ngày." },
+  { id: HB+"::3.1", doc: HB, chuong: "3", dieu: null, title: "Thời gian thử việc (sổ tay)", text: "3.1. Kỹ sư phần mềm và vị trí cần bằng cao đẳng trở lên: 60 ngày; trưởng nhóm trở lên: 90 ngày; vị trí hỗ trợ: 30 ngày." },
+  { id: HB+"::4.1", doc: HB, chuong: "4", dieu: null, title: "Phụ cấp theo cấp bậc", text: "Bảng phụ cấp: Junior ăn trưa 880.000, đi lại 500.000; Senior đi lại 800.000; Lead 1.000.000; Manager 1.500.000 (VNĐ/tháng)." },
+  { id: "company_faq.txt::0", doc: "company_faq.txt", chuong: "-", dieu: null, title: "Giờ làm việc, WFH", text: "Giờ làm 8:30–17:30 thứ Hai–thứ Sáu. WFH tối đa 2 ngày/tuần sau thử việc." },
+  { id: "it_security_policy.md::1", doc: "it_security_policy.md", chuong: "1", dieu: null, title: "Mật khẩu", text: "Mật khẩu tối thiểu 12 ký tự, đổi mỗi 90 ngày, bắt buộc 2FA." }
+];
+const chunkCount = d => ({ [LAW]: 220, [HB]: 18, "company_faq.txt": 4, "it_security_policy.md": 6 }[d] || 38);
+
+/* Kịch bản agent. step: t = thought | call | obs | search */
+const SCEN = {
+  compare: { q: "Phép năm của công ty có cao hơn luật không?", steps: [
+      { t: "thought", text: "Cần phép năm ở 2 nguồn. Trước hết xem có những văn bản nào." },
+      { t: "call", text: "list_documents()" },
+      { t: "obs", text: "45/2019/QH14 (BLLĐ 2019) · employee_handbook.pdf · company_faq.txt · it_security_policy.md" },
+      { t: "thought", text: "Có sổ tay và luật. Search phép năm ở cả hai." },
+      { t: "search", query: "phép năm", docs: [HB, LAW], variants: ["số ngày nghỉ hằng năm theo sổ tay nhân viên", "nghỉ hằng năm hưởng nguyên lương Bộ luật Lao động", "ngày phép tăng thêm theo thâm niên", "so sánh chế độ nghỉ phép công ty và pháp luật"], hits: [HB+"::2.2", LAW+"::D113", LAW+"::D114", HB+"::2.4", LAW+"::D115"] },
+      { t: "thought", text: "Đã có số liệu. Cần nguyên văn Điều 113 để trích dẫn chính xác." },
+      { t: "call", text: 'get_article("45/2019/QH14", 113)' },
+      { t: "obs", text: "Điều 113. Nghỉ hằng năm — 12 / 14 / 16 ngày làm việc tuỳ điều kiện…" },
+      { t: "thought", text: "Đủ dữ liệu từ cả hai nguồn. Dừng tìm kiếm." }],
+    notes: { findings: [{ claim: "Công ty: 15 ngày phép, +1 ngày mỗi 3 năm", van_ban: HB, muc: "2.2" }, { claim: "Luật: 12 ngày, +1 ngày mỗi 5 năm", van_ban: LAW, dieu: 113, khoan: 1 }], gaps: [] },
+    answer: { ket_luan: "Có. Sổ tay cho **15 ngày** phép năm, cao hơn mức tối thiểu **12 ngày** của luật. Phần tăng theo thâm niên cũng tốt hơn: +1 ngày mỗi 3 năm so với mỗi 5 năm.", can_cu: [LAW+"::D113", LAW+"::D114", HB+"::2.2"], loi_khuyen: "Khi xin nghỉ, căn cứ vào sổ tay vì có lợi hơn cho người lao động. Phép chưa dùng chỉ được chuyển tối đa 5 ngày sang năm sau.", goi_y: ["Phép năm chưa dùng hết thì sao?", "Nghỉ cưới được mấy ngày?", "Làm thêm giờ tối đa bao nhiêu?"] } },
+  article: { q: "Điều 113 nói gì?", steps: [
+      { t: "thought", text: "Người dùng nêu rõ số Điều, tra thẳng là đủ, không cần search." },
+      { t: "call", text: 'get_article("45/2019/QH14", 113)' },
+      { t: "obs", text: "Điều 113. Nghỉ hằng năm — 1. Làm đủ 12 tháng: 12 / 14 / 16 ngày; 2. Chưa đủ 12 tháng: tính theo tỷ lệ…" },
+      { t: "thought", text: "Đã có nguyên văn. Dừng." }],
+    notes: { findings: [{ claim: "Nghỉ hằng năm 12/14/16 ngày tuỳ điều kiện", van_ban: LAW, dieu: 113 }], gaps: [] },
+    answer: { ket_luan: "Điều 113 quy định **nghỉ hằng năm hưởng nguyên lương**: 12 ngày với công việc bình thường, 14 ngày với người chưa thành niên, khuyết tật hoặc việc nặng nhọc, 16 ngày với việc đặc biệt nặng nhọc.", can_cu: [LAW+"::D113"], loi_khuyen: "Nếu làm chưa đủ 12 tháng, số ngày nghỉ được tính theo tỷ lệ số tháng đã làm.", goi_y: ["Thâm niên được cộng thêm phép không?", "Phép năm công ty có cao hơn luật không?", "Nghỉ lễ tết mấy ngày?"] } },
+  nobasis: { q: "Nghỉ thai sản được mấy tháng?", steps: [
+      { t: "thought", text: "Cần quy định về thai sản." },
+      { t: "search", query: "nghỉ thai sản", docs: null, variants: ["chế độ thai sản lao động nữ", "thời gian nghỉ sinh con", "bảo hiểm xã hội thai sản", "nghỉ trước và sau khi sinh"], hits: [LAW+"::D115", LAW+"::D113"], weak: true },
+      { t: "thought", text: "Kết quả không liên quan. Thử từ khoá khác." },
+      { t: "search", query: "lao động nữ sinh con", docs: null, variants: ["quyền lợi lao động nữ khi mang thai", "nghỉ khám thai", "chương lao động nữ", "Luật Bảo hiểm xã hội thai sản"], hits: [LAW+"::D115"], weak: true },
+      { t: "thought", text: "Vẫn không có. Hệ thống chưa nạp Luật BHXH. Dừng và ghi vào gaps thay vì đoán." }],
+    notes: { findings: [], gaps: ["Không có văn bản nào về chế độ thai sản (Luật BHXH chưa được nạp)"] },
+    answer: { ket_luan: "**Chưa đủ căn cứ để trả lời.** Các tài liệu hiện có không quy định về nghỉ thai sản.", can_cu: [], loi_khuyen: "Vào trang **Tài liệu** để nạp thêm Luật Bảo hiểm xã hội, rồi hỏi lại.", goi_y: ["Có những tài liệu nào trong hệ thống?", "Nghỉ việc riêng được mấy ngày?", "Điều 113 nói gì?"] } },
+  typo: { q: "Tóm tắt file so tay nhan vien", steps: [
+      { t: "thought", text: "\"so tay nhan vien\" không phải tên file chính xác. Xem danh sách trước." },
+      { t: "call", text: "list_documents()" },
+      { t: "obs", text: "… employee_handbook.pdf (tiêu đề: Sổ tay nhân viên ABC Tech) …" },
+      { t: "thought", text: "\"Sổ tay nhân viên\" chính là employee_handbook.pdf." },
+      { t: "search", query: "nội dung chính", docs: [HB], variants: ["giờ làm việc", "ngày nghỉ, phép năm", "thử việc", "phúc lợi, phụ cấp"], hits: [HB+"::2.2", HB+"::1.2", HB+"::3.1", HB+"::4.1", HB+"::2.4"] },
+      { t: "thought", text: "Đã phủ đủ các chương. Dừng." }],
+    notes: { findings: [{ claim: "OT tối đa 30h/tháng", van_ban: HB, muc: "1.2" }, { claim: "15 ngày phép năm", van_ban: HB, muc: "2.2" }, { claim: "Thử việc kỹ sư 60 ngày", van_ban: HB, muc: "3.1" }], gaps: [] },
+    answer: { ket_luan: "Sổ tay nhân viên ABC Tech gồm 5 chương: **giờ làm việc** (40h/tuần, OT tối đa 30h/tháng), **ngày nghỉ** (15 ngày phép, nghỉ cưới 5 ngày), **thử việc** (kỹ sư 60 ngày, lương 100%), **phúc lợi** (phụ cấp theo cấp bậc) và **kỷ luật**.", can_cu: [HB+"::1.2", HB+"::2.2", HB+"::3.1", HB+"::4.1"], loi_khuyen: "Nhiều điều khoản có lợi hơn luật. Muốn so chi tiết, hãy hỏi từng mục.", goi_y: ["Phép năm công ty có cao hơn luật không?", "Thử việc 60 ngày có hợp pháp không?", "Phụ cấp của Senior là bao nhiêu?"] } }
+};
+function pickScenario(q) {
+  const s = q.toLowerCase();
+  if (/113/.test(s)) return "article";
+  if (/so tay|sổ tay|tóm tắt/.test(s)) return "typo";
+  if (/phép|so với luật|cao hơn/.test(s)) return "compare";
+  return "nobasis";
+}
+
+/* ================= TIỆN ÍCH ================= */
+const $ = s => document.querySelector(s);
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const esc = s => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+const md = s => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const chunk = id => CHUNKS.find(c => c.id === id);
+const citeLabel = c => c.dieu ? `Điều ${c.dieu} · ${c.title}` : `${c.doc} · mục ${c.id.split("::")[1]}`;
+const state = { fusion: true, mode: "single", k: 5, tokens: 0, running: false };
+
+/* ================= SIDEBAR + NAV ================= */
+function renderSidebarDocs() { $("#sbDocs").innerHTML = DOCS.map(d => `<div class="doc">📄 <span>${esc(d.name)}</span></div>`).join(""); }
+document.querySelectorAll(".nav a").forEach(a => a.onclick = () => {
+  document.querySelectorAll(".nav a").forEach(x => x.classList.toggle("on", x === a));
+  ["chat", "docs", "chunks"].forEach(p => $("#page-" + p).classList.toggle("hide", p !== a.dataset.p));
+  $("#chatin").classList.toggle("hide", a.dataset.p !== "chat");
+  if (a.dataset.p === "docs") renderDocs();
+  if (a.dataset.p === "chunks") renderChunks();
+});
+$("#fusion").onclick = e => { state.fusion = !state.fusion; e.currentTarget.classList.toggle("on", state.fusion); };
+document.querySelectorAll('input[name=mode]').forEach(r => r.onchange = () => state.mode = r.value);
+$("#topk").oninput = e => { state.k = +e.target.value; $("#kv").textContent = state.k; };
+$("#specBtn").onclick = e => { document.body.classList.toggle("spec"); e.currentTarget.classList.toggle("on"); };
+
+/* ================= LỊCH SỬ CHAT (giả lập collection conversations) =================
+   Bản thật: MongoDB collection "conversations"
+   { _id: thread_id, title, created_at, updated_at,
+     messages: [ {role:"user", text}, {role:"assistant", answer, steps, notes, meta} ] }
+   Prototype lưu tạm vào localStorage để giữ được qua F5. */
+const STORE = "luat-agent-conversations";
+function loadConvs() {
+  try { const v = JSON.parse(localStorage.getItem(STORE)); if (Array.isArray(v)) return v; } catch (e) {}
+  const now = Date.now();
+  return [
+    { id: "t_demo2", title: "Điều 113 nói gì?", created: now - 26 * 3600e3, updated: now - 26 * 3600e3,
+      messages: [{ role: "user", text: "Điều 113 nói gì?" }, { role: "assistant", key: "article", mode: "single", fusion: true, k: 5, llm: 3, tool: 1, tok: 2850, secs: 4.1 }] },
+    { id: "t_demo1", title: "Nghỉ thai sản được mấy tháng?", created: now - 50 * 3600e3, updated: now - 50 * 3600e3,
+      messages: [{ role: "user", text: "Nghỉ thai sản được mấy tháng?" }, { role: "assistant", key: "nobasis", mode: "multi", fusion: true, k: 5, llm: 6, tool: 2, tok: 5200, secs: 9.3 }] }
+  ];
+}
+function saveConvs() { try { localStorage.setItem(STORE, JSON.stringify(convs)); } catch (e) {} }
+let convs = loadConvs(), currentId = null;
+const curConv = () => convs.find(c => c.id === currentId);
+function ago(t) {
+  const m = Math.round((Date.now() - t) / 60000);
+  return m < 1 ? "vừa xong" : m < 60 ? m + " phút trước" : m < 1440 ? Math.round(m / 60) + " giờ trước" : Math.round(m / 1440) + " ngày trước";
+}
+function renderHistory() {
+  const box = $("#history"); box.innerHTML = "";
+  if (!convs.length) { box.innerHTML = '<div class="cap">Chưa có cuộc chat nào.</div>'; return; }
+  [...convs].sort((x, y) => y.updated - x.updated).forEach(c => {
+    const b = el("button", "hist" + (c.id === currentId ? " on" : ""), `💬 ${esc(c.title)}<small>${ago(c.updated)} · ${c.messages.filter(m => m.role === "user").length} câu hỏi</small>`);
+    b.onclick = () => openConv(c.id); box.appendChild(b);
+  });
+}
+function newChat() {
+  if (state.running) return;
+  currentId = null; $("#chat").innerHTML = ""; $("#welcome").classList.remove("hide"); renderHistory();
+  goPage("chat");
+}
+function openConv(id) {
+  if (state.running) return;
+  currentId = id; const c = curConv(); goPage("chat");
+  $("#chat").innerHTML = ""; $("#welcome").classList.add("hide");
+  c.messages.forEach(m => {
+    if (m.role === "user") addMsg("user").innerHTML = esc(m.text);
+    else renderAnswer(addMsg("assistant"), SCEN[m.key], m, false);
+  });
+  renderHistory(); window.scrollTo({ top: 0 });
+}
+$("#newChat").onclick = newChat;
+$("#clear").onclick = () => {
+  if (state.running || !currentId) return;
+  convs = convs.filter(c => c.id !== currentId); saveConvs(); newChat();
+};
+function goPage(p) { document.querySelector(`.nav a[data-p="${p}"]`).click(); }
+
+/* ================= CHAT ================= */
+function starters() {
+  const box = $("#starter"); box.innerHTML = "";
+  ["compare", "article", "nobasis", "typo"].forEach(k => { const b = el("button", "stbtn", esc(SCEN[k].q)); b.onclick = () => ask(SCEN[k].q); box.appendChild(b); });
+}
+function addMsg(role) {
+  const m = el("div", "msg"); m.setAttribute("data-st", `st.chat_message("${role}")`);
+  m.appendChild(el("div", "av " + (role === "user" ? "u" : "a"), role === "user" ? "🙂" : "🤖"));
+  const b = el("div", "mb"); m.appendChild(b); $("#chat").appendChild(m);
+  return b;
+}
+function statusBox(parent, label) {
+  const s = el("div", "status"); s.setAttribute("data-st", "st.status");
+  s.innerHTML = `<div class="hd"><span class="spin"></span><span class="lb">${label}</span><span class="chev">⌃</span></div><div class="bd"></div>`;
+  s.querySelector(".hd").onclick = () => s.classList.toggle("closed");
+  parent.appendChild(s); return s;
+}
+function finishStatus(s, label) { s.querySelector(".spin").outerHTML = '<span class="ok-ic">✓</span>'; s.querySelector(".lb").innerHTML = label; s.classList.add("closed"); }
+function scroll(live) { if (live) window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" }); }
+
+async function runSteps(body, steps, counter, o, live) {
+  for (const st of steps) {
+    if (live) await sleep(650);
+    const d = el("div", "step");
+    if (st.t === "thought") { counter.llm++; d.innerHTML = `<span class="k">💭 Thought:</span> ${esc(st.text)}`; }
+    else if (st.t === "call") { counter.tool++; d.innerHTML = `<span class="k">🔧 Action:</span> <code>${esc(st.text)}</code>`; }
+    else if (st.t === "obs") { d.innerHTML = `<span class="k">📄 Observation:</span><pre class="code">${esc(st.text)}</pre>`; }
+    else if (st.t === "search") {
+      counter.tool++;
+      const args = `"${st.query}"` + (st.docs ? `, van_ban=${JSON.stringify(st.docs)}` : "") + `, k=${o.k}`;
+      let html = `<span class="k">🔧 Action:</span> <code>search_documents(${esc(args)})</code>`;
+      const hits = st.hits.slice(0, o.k);
+      if (o.fusion) {
+        counter.llm++;
+        html += `<pre class="code">Fusion → 4 biến thể:\n${st.variants.map((v, i) => `  ${i + 1}. ${v}`).join("\n")}\nSearch song song 4 × top-${o.k} → RRF (k=60)</pre>`;
+      }
+      html += `<span class="k">📄 Observation:</span><pre class="code">${hits.map((h, i) => {
+        const c = chunk(h); const sc = st.weak ? (0.031 - i * 0.002) : (o.fusion ? 0.065 - i * 0.012 : 0.86 - i * 0.05);
+        return `${i + 1}. ${h.padEnd(28)} ${sc.toFixed(4)}  ${c ? c.title : ""}`; }).join("\n")}${st.weak ? "\n→ không có chunk nào thật sự liên quan" : ""}</pre>`;
+      d.innerHTML = html;
+    }
+    body.appendChild(d); scroll(live);
+  }
+}
+const verifyLine = ans => ans.can_cu.length ? ans.can_cu.map(c => esc(c) + " ✓").join(" · ") : "không có trích dẫn → hợp lệ";
+
+/* Vẽ một câu trả lời. live = true: chạy hiệu ứng từng bước; false: dựng lại từ lịch sử. */
+async function renderAnswer(a, sc, o, live) {
+  const counter = { llm: 0, tool: 0 }; const t0 = performance.now();
+  if (o.mode === "single") {
+    const s = statusBox(a, "Agent đang suy nghĩ…"); s.querySelector(".bd").setAttribute("data-st", "status.write()");
+    await runSteps(s.querySelector(".bd"), sc.steps, counter, o, live);
+    if (live) await sleep(500); counter.llm++;
+    s.querySelector(".bd").appendChild(el("div", "step", `<span class="k">✅ Verify trích dẫn:</span> ${verifyLine(sc.answer)}`));
+    finishStatus(s, `Agent đã chạy ${sc.steps.length} bước · ${counter.llm} lần gọi LLM · ${counter.tool} lần gọi tool`);
+  } else {
+    const r = statusBox(a, "🔎 Researcher đang tìm…");
+    await runSteps(r.querySelector(".bd"), sc.steps, counter, o, live);
+    finishStatus(r, `🔎 Researcher: ${sc.steps.length} bước · ${counter.tool} lần gọi tool`);
+    if (live) await sleep(400);
+    const h = statusBox(a, "📋 Bàn giao ResearchNotes…");
+    h.querySelector(".bd").innerHTML = `<div class="json mono" data-st="st.json">${esc(JSON.stringify(sc.notes, null, 2))}</div>`;
+    if (live) await sleep(700);
+    finishStatus(h, `📋 Bàn giao: ${sc.notes.findings.length} findings · ${sc.notes.gaps.length} gaps`); if (live) h.classList.remove("closed");
+    if (live) await sleep(400);
+    const w = statusBox(a, "✍️ Writer đang viết…"); counter.llm++;
+    if (live) await sleep(900);
+    w.querySelector(".bd").innerHTML = `<div class="step"><span class="k">✍️ Writer:</span> chỉ đọc ResearchNotes, không có tool → sinh LegalAnswer</div><div class="step"><span class="k">✅ Verify:</span> ${verifyLine(sc.answer)}</div>`;
+    finishStatus(w, "✍️ Writer + Verify: xong");
+  }
+  const tok = live ? Math.round(900 + counter.llm * 650 + (o.fusion ? 400 : 0)) : o.tok;
+  const secs = live ? +((performance.now() - t0) / 1000).toFixed(1) : o.secs;
+  const ans = sc.answer;
+  const out = el("div"); out.setAttribute("data-st", "st.markdown");
+  out.innerHTML = `<p><b>Kết luận:</b> ${md(ans.ket_luan)}</p>`; a.appendChild(out);
+  if (ans.can_cu.length) {
+    a.appendChild(el("p", "", "<b>Căn cứ:</b>")).style.margin = "6px 0 4px";
+    ans.can_cu.forEach(id => {
+      const c = chunk(id); const e = el("div", "exp"); e.setAttribute("data-st", "st.expander");
+      e.innerHTML = `<div class="hd">📜 ${esc(citeLabel(c))} <span class="caption">(${esc(c.doc)})</span></div><div class="bd"><pre class="code">${esc(c.text)}</pre></div>`;
+      e.querySelector(".hd").onclick = () => e.classList.toggle("open"); a.appendChild(e);
+    });
+  }
+  a.appendChild(el("p", "", `<b>Lời khuyên:</b> ${md(ans.loi_khuyen)}`));
+  const cap = el("div", "caption", `⏱ ${secs}s · ${counter.llm} LLM · ${counter.tool} tool · ~${tok.toLocaleString("vi-VN")} token · Fusion ${o.fusion ? "bật" : "tắt"} · ${o.mode === "single" ? "Single agent" : "Multi-agent"}<br>ⓘ Thông tin tham khảo, không thay thế tư vấn của luật sư.`);
+  cap.setAttribute("data-st", "st.caption"); a.appendChild(cap);
+  const row = el("div", "btnrow"); row.setAttribute("data-st", "st.button × 3 (câu gợi ý)");
+  ans.goi_y.forEach(g => { const b = el("button", "stbtn", "💡 " + esc(g)); b.onclick = () => ask(g); row.appendChild(b); });
+  a.appendChild(row); scroll(live);
+  return { llm: counter.llm, tool: counter.tool, tok, secs };
+}
+
+async function ask(q) {
+  if (state.running || !q.trim()) return;
+  state.running = true; $("#welcome").classList.add("hide");
+  if (!currentId) {
+    currentId = "t_" + Date.now().toString(36);
+    convs.push({ id: currentId, title: q.length > 40 ? q.slice(0, 40) + "…" : q, created: Date.now(), updated: Date.now(), messages: [] });
+  }
+  const conv = curConv();
+  conv.messages.push({ role: "user", text: q }); conv.updated = Date.now(); saveConvs(); renderHistory();
+  addMsg("user").innerHTML = esc(q);
+  const key = pickScenario(q);
+  const o = { mode: state.mode, fusion: state.fusion, k: state.k };
+  const res = await renderAnswer(addMsg("assistant"), SCEN[key], o, true);
+  state.tokens += res.tok; $("#tok").textContent = state.tokens.toLocaleString("vi-VN");
+  conv.messages.push({ role: "assistant", key, ...o, ...res }); conv.updated = Date.now(); saveConvs(); renderHistory();
+  state.running = false;
+}
+$("#send").onclick = () => { const v = $("#q").value; $("#q").value = ""; ask(v); };
+$("#q").onkeydown = e => { if (e.key === "Enter") $("#send").click(); };
+
+/* ================= TÀI LIỆU ================= */
+function renderDocs() {
+  $("#mDocs").textContent = DOCS.length;
+  $("#mChunks").textContent = DOCS.reduce((s, d) => s + chunkCount(d.name), 0);
+  $("#docTable").innerHTML = `<thead><tr><th>Văn bản</th><th>Tiêu đề</th><th>Loại</th><th>Chunk</th><th>Chiến lược cắt</th><th>Hiệu lực</th><th>Cập nhật</th></tr></thead><tbody>${
+    DOCS.map(d => `<tr><td class="mono">${esc(d.name)}</td><td>${esc(d.title)}</td><td>${d.type}</td><td>${chunkCount(d.name)}</td><td>${esc(d.strategy)}</td><td>${d.hieuluc}</td><td>${d.updated}</td></tr>`).join("")}</tbody>`;
+}
+let uploaded = false;
+$("#preview").onclick = e => e.currentTarget.classList.toggle("on");
+$("#browse").onclick = async () => {
+  const box = $("#ingestBox"); const previewOnly = $("#preview").classList.contains("on");
+  const name = uploaded ? "nghi_dinh_12_2022.pdf (lần 2)" : "nghi_dinh_12_2022.pdf";
+  box.innerHTML = `<div class="caption">📄 ${name} · 640 KB</div><div class="prog" data-st="st.progress"><div></div></div><div class="caption" id="stage"></div>`;
+  const stages = uploaded ? [["Hash check: file không đổi → bỏ qua", 100]] :
+    previewOnly ? [["Hash check: file mới", 20], ["Load & clean: 31 trang", 50], ["Chunk theo Điều: 38 chunk", 100]] :
+    [["Hash check: file mới", 15], ["Load & clean: 31 trang", 35], ["Chunk theo Điều: 38 chunk", 55], ["Embed theo lô: 38 vector", 85], ["Upsert MongoDB + ghi manifest", 100]];
+  for (const [t, p] of stages) { $("#stage").textContent = t; box.querySelector(".prog div").style.width = p + "%"; await sleep(700); }
+  if (uploaded) box.insertAdjacentHTML("beforeend", `<div class="alert info" data-st="st.info">File không thay đổi so với lần nạp trước, không embed lại (không tốn tiền).</div>`);
+  else if (previewOnly) box.insertAdjacentHTML("beforeend", `<div class="alert warn" data-st="st.warning">Chế độ xem trước: đã cắt 38 chunk nhưng chưa embed. Xem ở trang Chunk inspector.</div>`);
+  else {
+    uploaded = true;
+    DOCS.push({ name: "nghi_dinh_12_2022.pdf", title: "Nghị định 12/2022 xử phạt vi phạm lao động", type: "PDF", strategy: "theo Điều/Khoản", hieuluc: "2022-03-01", updated: "2026-12-10" });
+    CHUNKS.push({ id: "12/2022/NĐ-CP::D18", doc: "nghi_dinh_12_2022.pdf", chuong: "II", dieu: 18, title: "Vi phạm quy định về làm thêm giờ", text: "Điều 18. Phạt tiền đối với người sử dụng lao động vi phạm quy định về làm thêm giờ… (ví dụ minh hoạ)" });
+    box.insertAdjacentHTML("beforeend", `<div class="alert ok" data-st="st.success">Đã nạp <b>nghi_dinh_12_2022.pdf</b>: 38 chunk. Có thể hỏi ngay, không cần "train" lại.</div>`);
+    renderSidebarDocs(); renderDocs();
+  }
+};
+
+/* ================= CHUNK INSPECTOR ================= */
+function renderChunks() {
+  const sel = $("#fDoc"), cur = sel.value || "Tất cả";
+  sel.innerHTML = ["Tất cả", ...DOCS.map(d => d.name)].map(n => `<option ${n === cur ? "selected" : ""}>${esc(n)}</option>`).join("");
+  const f = $("#fText").value.trim().toLowerCase();
+  const rows = CHUNKS.filter(c => (cur === "Tất cả" || c.doc === cur) && (!f || c.title.toLowerCase().includes(f) || String(c.dieu || "").includes(f)));
+  $("#chunkTable").innerHTML = `<thead><tr><th>id</th><th>Chương</th><th>Điều</th><th>Tiêu đề</th><th>Ký tự</th></tr></thead><tbody>${
+    rows.map(c => `<tr data-id="${esc(c.id)}"><td class="mono" style="font-size:12.5px">${esc(c.id)}</td><td>${c.chuong}</td><td>${c.dieu ?? "—"}</td><td>${esc(c.title)}</td><td>${c.text.length}</td></tr>`).join("")}</tbody>`;
+  $("#chunkTable").querySelectorAll("tbody tr").forEach(tr => tr.onclick = () => {
+    $("#chunkTable").querySelectorAll("tr").forEach(x => x.classList.toggle("sel", x === tr));
+    const c = chunk(tr.dataset.id), d = DOCS.find(x => x.name === c.doc) || {};
+    $("#chunkDetail").innerHTML = `<h2 data-st="st.subheader">${esc(c.id)}</h2><p class="caption">Nguyên văn</p><pre class="code" data-st="st.code">${esc(c.text)}</pre><p class="caption">Metadata</p><div class="json mono" data-st="st.json">${esc(JSON.stringify({ van_ban: c.doc, chuong: c.chuong, dieu: c.dieu, tieu_de: c.title, hieu_luc: d.hieuluc, chunk_strategy: d.strategy, embedding: "[0.0213, -0.1131, …]" }, null, 2))}</div>`;
+  });
+  if (!rows.length) $("#chunkDetail").innerHTML = `<div class="alert info">Không có chunk nào khớp bộ lọc.</div>`;
+}
+$("#fDoc").onchange = () => { $("#chunkDetail").innerHTML = ""; renderChunks(); };
+$("#fText").oninput = renderChunks;
+
+renderSidebarDocs(); starters(); renderHistory();
+</script>
+</body>
+</html>

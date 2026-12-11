@@ -1,0 +1,54 @@
+# Nhật ký quyết định
+
+Mỗi mục: quyết định gì, vì sao, đã cân nhắc phương án nào. Đây là tài liệu ôn vấn đáp.
+
+## D-001 · Stack
+- **Quyết định:** LangGraph + OpenAI + MongoDB Atlas Vector Search + Streamlit.
+- **Vì sao:** một DB cho cả vector, metadata và lịch sử chat; Streamlit có sẵn `st.status` để hiện từng bước agent (đề bắt buộc).
+- **Đã cân nhắc:** Chroma (dữ liệu nằm trên đĩa EC2, dễ mất khi thay máy), React (thêm API, SSE, CORS mà đề không chấm UI).
+
+## D-002 · Chunking
+- **Quyết định:** văn bản luật cắt theo Điều/Khoản bằng regex; tài liệu khác dùng Markdown header hoặc Recursive 800/150.
+- **Vì sao:** mỗi chunk luật là một đơn vị pháp lý trọn vẹn nên trích dẫn chính xác.
+- **Đã cân nhắc:** cắt cố định 800 ký tự cho mọi tài liệu (dễ cắt ngang một Điều).
+
+## D-003 · Tổ chức multi-agent
+- **Quyết định:** pipeline, graph là người quản lý: Researcher → Writer → Verify.
+- **Vì sao:** luồng cố định, chỉ 2 agent, mọi câu trả lời bắt buộc qua Verify.
+- **Đã cân nhắc:** LLM supervisor (tốn thêm lần gọi LLM), peer/swarm (khó đoán, dễ lặp vòng).
+
+## D-004 · Đọc PDF: dựng lại chữ từ toạ độ ký tự
+- **Quyết định:** dùng PyMuPDF nhưng không dùng `get_text()`; tự chèn dấu cách dựa vào khoảng hở giữa các ký tự (`text_layout.py`).
+- **Vì sao:** trên `blhs.pdf`, PyMuPDF cũng nuốt dấu cách sau chữ có dấu ("Bộluật", "sựcó"), không chỉ pypdf. Khoảng hở 2,5pt vẫn còn nên dựng lại được. Cách này cũng nối dòng bị tách từng chữ và tự bỏ watermark nằm nghiêng.
+- **Đã cân nhắc:** pdftotext (đọc đúng nhưng thêm phần mềm ngoài, khó lấy bảng).
+
+## D-005 · OCR: Tesseract đóng gói trong `tesserocr`
+- **Quyết định:** `tesserocr` + dữ liệu `vie` (tessdata_best), kết quả lưu cache theo hash ảnh.
+- **Vì sao:** không cần quyền sudo, chọn được chế độ đọc cho từng ô bảng. 37 trang mất khoảng 4 phút lần đầu, vài giây ở các lần sau.
+- **Phát hiện bản scan:** `text_quality` = tỉ lệ chữ có dấu × (1 − tỉ lệ từ không phải âm tiết tiếng Việt), ngưỡng 0,6. Thực tế QĐ 5400 được 0,0; văn bản tốt trên 0,9.
+
+## D-006 · Số trong bảng scan: bỏ phiếu và gắn cờ
+- **Quyết định:** so kết quả Tesseract với lớp chữ ẩn có sẵn trong PDF. Khác nhau thì ưu tiên lớp ẩn và ghi vào `so_lieu_can_kiem`, đồng thời ghi chú ngay trong chunk.
+- **Vì sao:** OCR hay mất dấu phẩy (2.266,44 thành 226644), sai số liệu mà không báo thì nguy hiểm hơn là không trả lời được.
+- **Giới hạn:** còn 47 số bị gắn cờ, vài số trong đó sai thật. Bảng Phụ lục 01 đọc kém nhất (dấu ≥ bị đọc thành số 2). Có thể vẫn còn số sai mà không bị gắn cờ.
+
+## D-007 · Chunk luật: MAX_CHARS = 2000, không overlap
+- **Quyết định:** 1 Điều = 1 chunk; dài hơn 2000 ký tự mới tách xuống Khoản → mục 1.1 → Điểm. Mỗi mảnh lặp lại breadcrumb, tên Điều và câu dẫn.
+- **Vì sao:** không cần overlap vì ranh giới là ranh giới pháp lý; câu dẫn lặp lại giữ nghĩa ("Các tình tiết sau là giảm nhẹ:"). Điểm ngắn được gộp (a-d) để chunk không vụn.
+
+## D-008 · Chú thích sửa đổi
+- **Quyết định:** đọc phụ lục sửa đổi để biết có những số chú thích nào, rồi xoá lần lượt theo thứ tự trong thân bài.
+- **Vì sao:** xoá mọi số lẻ bằng regex sẽ xoá nhầm "14 tuổi", "06 tháng". BLHS: 32/34 chú thích tìm thấy; hai số 14 và 28 không có trong file gốc.
+
+## D-009 · Ingest: embed trước, xoá sau
+- **Quyết định:** embed xong mới ghi chunk mới, rồi xoá chunk cũ thừa, cuối cùng mới ghi manifest.
+- **Vì sao:** OpenAI lỗi giữa chừng thì bản cũ còn nguyên. Manifest lưu thêm tên model, số chiều, `PIPELINE_VERSION` nên đổi model là tự index lại.
+- **Trùng số hiệu:** hai file cùng số hiệu (luật và bản tóm tắt) thì file sau có id dạng `{so_hieu}@{file}` để không ghi đè.
+
+## D-010 · Ingest là workflow, không phải agent
+- **Quyết định:** graph LangGraph cố định, 3 điểm `interrupt()`; checkpointer `InMemorySaver`.
+- **Vì sao:** các bước cố định nên không cần LLM quyết định đường đi. Duyệt xong trong một phiên nên lưu RAM là đủ; khởi động lại app thì duyệt lại từ đầu.
+
+## D-011 · Môi trường
+- **Quyết định:** Python 3.12 + uv.
+- **Vì sao:** Python 3.11 (pyenv) trên máy dev thiếu `_ctypes`, pandas/Streamlit không chạy được.

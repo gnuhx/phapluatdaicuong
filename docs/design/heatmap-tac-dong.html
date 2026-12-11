@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heatmap tác động theo nhóm đối tượng – chuẩn giao diện</title>
+<style>
+:root{--bg:#faf9f6;--card:#fff;--ink:#1f1e1c;--muted:#6b6a65;--line:#d9d6cc;--neu:#efeee9;
+--gb:#eaf3de;--gt:#27500a;--rb:#fcebeb;--rt:#791f1f;--ab:#faeeda;--at:#633806}
+@media (prefers-color-scheme:dark){:root{--bg:#1c1c1a;--card:#262624;--ink:#eeece6;--muted:#a3a19a;--line:#3d3c38;--neu:#2f2e2b;
+--gb:#1f3310;--gt:#c0dd97;--rb:#3d1515;--rt:#f7c1c1;--ab:#3d2a0c;--at:#fac775}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1000px;margin:0 auto;padding:32px 20px 56px}
+h1{font-size:26px;font-weight:600;margin:0 0 6px}h2{font-size:19px;font-weight:600;margin:0 0 4px}
+.lead,.sub{color:var(--muted);margin:0 0 16px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:22px}
+.k{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:0 0 14px}
+.k div{background:var(--neu);border-radius:8px;padding:10px 12px}.k p{margin:0}
+.k .l{font-size:12px;color:var(--muted)}.k .v{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.lg{display:flex;flex-wrap:wrap;gap:14px;font-size:12.5px;color:var(--muted);margin:0 0 10px}
+.lg span{display:flex;align-items:center;gap:5px}.sw{width:12px;height:12px;border-radius:3px;display:inline-block}
+table{width:100%;border-collapse:separate;border-spacing:3px;table-layout:fixed;font-size:12px}
+th{font-weight:400;color:var(--muted);padding:4px 2px;line-height:1.3}
+th.rh{text-align:left;color:var(--ink);font-size:13px;width:170px}
+td{height:40px;border-radius:6px;text-align:center;cursor:pointer;font-size:14px}
+td:hover{filter:brightness(1.08)}
+.g{background:var(--gb);color:var(--gt)}.r{background:var(--rb);color:var(--rt)}.a{background:var(--ab);color:var(--at)}.n{background:var(--neu);color:var(--muted)}
+.ai{outline:1.5px dashed currentColor;outline-offset:-4px}
+.det{margin-top:12px;padding:10px 14px;border:1px solid var(--line);border-radius:8px;font-size:13.5px;color:var(--muted);min-height:58px}
+.det b{color:var(--ink)}
+.spec{font-size:13.5px;color:var(--muted)}.spec li{margin:2px 0}
+code{font:12.5px ui-monospace,Menlo,Consolas,monospace}
+</style>
+</head>
+<body>
+<main>
+<h1>Heatmap tác động theo nhóm đối tượng</h1>
+<p class="lead">Chuẩn giao diện cho card Trello "Heatmap tác động + chart sau mỗi câu trả lời". <b>Dữ liệu minh hoạ</b>, chưa chạy trên văn bản thật. Ô viền liền: văn bản ghi rõ. Ô viền đứt: AI nhận định.</p>
+
+<section>
+<h2>Bộ luật Hình sự – Phần chung</h2>
+<p class="sub">Hàng = nhóm đối tượng (danh sách đã duyệt ở điểm ③), cột = Chương.</p>
+<div id="blhs"></div>
+</section>
+
+<section>
+<h2>QĐ 5400/QĐ-UBND – Quy hoạch Mũi Né</h2>
+<p class="sub">Thẻ số lấy thẳng từ bảng Phụ lục 02 (đọc từ bản scan, cần đối chiếu sau OCR). Hàng = nhóm đối tượng, cột = hạng mục quy hoạch.</p>
+<div class="k">
+<div><p class="l">Tổng diện tích quy hoạch</p><p class="v">28.661,25 ha</p></div>
+<div><p class="l">Đất dân dụng 2030 → 2050</p><p class="v">16,62% → 26,86%</p></div>
+<div><p class="l">Cây xanh công cộng / người</p><p class="v">8,03 → 8,09 m²</p></div>
+</div>
+<div id="qd"></div>
+</section>
+
+<section>
+<h2>Quy ước khi code (Plotly + Streamlit)</h2>
+<ul class="spec">
+<li>Dữ liệu đọc từ collection <code>impacts</code>: <code>{so_hieu, doi_tuong, hang_muc, tac_dong: co_loi|bat_loi|ca_hai, nguon: van_ban|nhan_dinh, trich, chunk_id}</code>.</li>
+<li>Màu kèm ký hiệu ↑ ↓ ↕ –, không chỉ dựa vào màu. Không đặt cứng màu nền: <code>st.plotly_chart(fig, theme="streamlit")</code>.</li>
+<li>Sau mỗi câu trả lời: ô có <code>chunk_id</code> nằm trong <code>can_cu</code> thì sáng, ô khác mờ. Không gọi thêm LLM.</li>
+<li>Bấm ô văn bản → <code>get_section</code> mở nguyên văn. Bấm ô nhận định → khối Nhận định / Cần thêm nguồn.</li>
+<li>Câu hỏi không liên quan văn bản nào thì không hiện heatmap.</li>
+</ul>
+</section>
+</main>
+<script>
+const LB={g:"↑",r:"↓",a:"↕",n:"–"},NM={g:"Có lợi",r:"Bất lợi",a:"Cả hai",n:"Không đề cập"};
+const legend='<div class="lg"><span><i class="sw g"></i>↑ Có lợi</span><span><i class="sw r"></i>↓ Bất lợi</span><span><i class="sw a"></i>↕ Cả hai</span><span><i class="sw n"></i>– Không đề cập</span><span><i class="sw n ai"></i>Viền đứt = AI nhận định</span></div>';
+function build(id,cols,rows){
+const box=document.getElementById(id);
+let h=legend+'<table><tr><th class="rh"></th>'+cols.map(c=>'<th>'+c+'</th>').join('')+'</tr>';
+rows.forEach((r,i)=>{h+='<tr><th class="rh">'+r[0]+'</th>'+r[1].map((c,j)=>'<td class="'+c.v+(c.t==="ai"?" ai":"")+'" data-i="'+i+'" data-j="'+j+'">'+LB[c.v]+'</td>').join('')+'</tr>'});
+box.innerHTML=h+'</table><div class="det">Bấm vào một ô để xem căn cứ hoặc nhận định.</div>';
+const det=box.querySelector('.det');
+box.querySelector('table').addEventListener('click',e=>{const el=e.target.closest('td');if(!el)return;const r=rows[el.dataset.i],j=el.dataset.j,c=r[1][j];
+const tag=c.t==="ai"?' · AI nhận định':c.t==="doc"?' · Văn bản ghi':'';
+det.innerHTML='<b>'+r[0]+' × '+cols[j].replace('<br>',' ')+'</b> · '+NM[c.v]+tag+'<br>'+(c.s||'Không có Điều nào nhắc tới nhóm này ở mục này.')});}
+const D=(v,s)=>({v,t:"doc",s}),A=(v,s)=>({v,t:"ai",s}),N={v:"n"};
+build('blhs',["III<br>Tội phạm","IV<br>Loại trừ TNHS","V<br>Miễn TNHS","VI<br>Hình phạt","VIII<br>Quyết định HP","X<br>Xoá án tích","XI<br>Pháp nhân TM","XII<br>Dưới 18 tuổi"],[
+["Người dưới 18 tuổi",[D("a","Điều 12: tuổi chịu TNHS"),N,D("g","Chương V: căn cứ miễn TNHS"),D("a","Điều 40: không tử hình người dưới 18"),D("g","Điều 51: tình tiết giảm nhẹ"),D("g","Chương X: xoá án tích"),N,D("g","Điều 90–107: nguyên tắc xử lý riêng, ưu tiên giáo dục")]],
+["Người từ 18 tuổi",[D("r","Điều 8–19: cấu thành tội phạm"),D("g","Điều 20–26: phòng vệ chính đáng, tình thế cấp thiết..."),D("g","Điều 29: căn cứ miễn TNHS"),D("r","Điều 30–45: các loại hình phạt"),D("a","Điều 51–52: tình tiết giảm nhẹ và tăng nặng"),D("g","Điều 69–73: xoá án tích"),N,N]],
+["Pháp nhân thương mại",[D("r","Điều 2, 8: pháp nhân thương mại là chủ thể tội phạm"),N,N,N,N,N,D("r","Điều 74–89: hình phạt riêng"),N]],
+["Phụ nữ có thai, nuôi con nhỏ",[N,N,N,D("g","Điều 40: không áp dụng tử hình"),D("g","Điều 51: tình tiết giảm nhẹ"),N,N,N]],
+["Người từ 75 tuổi",[N,N,N,D("g","Điều 40: không áp dụng tử hình"),D("g","Điều 51: tình tiết giảm nhẹ"),N,N,N]],
+["Người tự thú, lập công",[N,N,D("g","Điều 29: căn cứ miễn TNHS"),N,D("g","Điều 51: tình tiết giảm nhẹ"),N,N,N]]]);
+build('qd',["Đất ở,<br>dân dụng","Cây xanh<br>công cộng","Du lịch,<br>dịch vụ","Nông, lâm<br>nghiệp","Giao thông,<br>hạ tầng","Bảo tồn<br>(Hòn Lao)"],[
+["Cư dân hiện hữu",[D("g","Phụ lục 02: đất dân dụng 4.763,53 ha (2030) → 7.699,77 ha (2050)"),D("g","Phụ lục 02: cây xanh công cộng 393,96 → 687,37 ha"),A("a","Nhận định: thêm việc làm nhưng giá đất, chi phí sống có thể tăng. Cần thêm nguồn: số liệu giá đất, khảo sát dân cư"),N,D("g","Điều 1: các hạng mục giao thông, hạ tầng kỹ thuật"),N]],
+["Hộ nông nghiệp",[A("a","Nhận định: một phần đất nông nghiệp có thể chuyển sang đất ở"),N,A("r","Nhận định: cạnh tranh quỹ đất với du lịch. Cần thêm nguồn: phương án bồi thường, chuyển đổi nghề"),A("r","Nhận định: diện tích nông nghiệp có xu hướng giảm. Cần đối chiếu bảng Phụ lục 02"),N,N]],
+["Ngư dân, làng chài",[N,N,A("a","Nhận định: du lịch biển mở rộng có thể ảnh hưởng không gian bến bãi"),N,A("a","Nhận định: phụ thuộc quy hoạch cảng, bến; cần đọc mục hạ tầng"),N]],
+["Doanh nghiệp du lịch, BĐS",[D("g","Điều 1: định hướng phát triển đô thị du lịch"),N,D("g","Điều 1: các khu chức năng du lịch, dịch vụ"),N,D("g","Phụ lục 03: danh mục dự án hạ tầng ưu tiên"),D("r","Điều 1: khu vực bảo tồn hạn chế xây dựng")]],
+["Chính quyền địa phương",[D("a","Điều 2–5: trách nhiệm tổ chức thực hiện, quản lý quy hoạch"),N,N,N,D("a","Phụ lục 03: nhiệm vụ đầu tư dự án"),D("a","Điều 2: trách nhiệm quản lý khu vực bảo tồn")]]]);
+</script>
+</body>
+</html>

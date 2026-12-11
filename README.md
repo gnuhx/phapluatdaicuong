@@ -1,0 +1,32 @@
+# Trợ lý văn bản pháp luật
+
+Document-aware AI Agent: RAG + LangGraph + MongoDB Atlas + Streamlit.
+
+## Cài đặt
+
+```bash
+pip install uv
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -e '.[dev]'
+bash scripts/setup_ocr.sh        # dữ liệu OCR tiếng Việt, khoảng 12 MB
+cp .env.example .env             # rồi điền OPENAI_API_KEY và MONGODB_URI
+```
+
+Đặt tài liệu (PDF, TXT, MD) vào `data/raw/` (thư mục này không đưa lên git).
+
+## Chạy
+
+```bash
+.venv/bin/python scripts/ingest.py --preview     # xem chunk, không cần khoá, không tốn tiền
+.venv/bin/python scripts/ingest.py --auto        # nạp thật vào MongoDB, không hỏi
+.venv/bin/streamlit run app/streamlit_app.py     # giao diện
+.venv/bin/pytest -q && .venv/bin/ruff check .    # kiểm tra
+```
+
+Bản scan mất vài phút ở lần OCR đầu tiên, sau đó dùng cache trong `.cache/`.
+
+## Tài liệu
+
+- Luật làm việc: `CLAUDE.md` · Quyết định kỹ thuật: `DECISIONS.md`
+- Task và tiêu chí nghiệm thu: `tasks/` · Trello board "AI Agents"
+- Câu hỏi thử: `tests/test_queries.md` · Giao diện chuẩn: `docs/design/streamlit-prototype.html`

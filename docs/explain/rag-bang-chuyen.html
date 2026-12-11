@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Băng chuyền dữ liệu RAG – Trợ lý Luật Lao động</title>
+<style>
+:root{--bg:#faf9f6;--card:#fff;--ink:#1f1e1c;--muted:#6b6a65;--line:#dedbd2;--belt:#5f5e5a;--belt2:#888780;--roller:#b4b2a9;--code:#f4f2ec;--band:#e1f5ee;--bandInk:#085041;
+--ag:#fac775;--agB:#ba7517;--agInk:#412402;--wf:#cecbf6;--wfB:#534ab7;--wfInk:#26215c;--fn:#e4e2da;--fnB:#888780;--fnInk:#2c2c2a;--loop:#ba7517}
+@media (prefers-color-scheme:dark){:root{--bg:#1c1c1a;--card:#262624;--ink:#eeece6;--muted:#a3a19a;--line:#3d3c38;--belt:#888780;--belt2:#5f5e5a;--roller:#5f5e5a;--code:#1f1f1d;--band:#04342c;--bandInk:#9fe1cb;
+--ag:#633806;--agB:#fac775;--agInk:#faeeda;--wf:#3c3489;--wfB:#afa9ec;--wfInk:#eeedfe;--fn:#444441;--fnB:#b4b2a9;--fnInk:#f1efe8;--loop:#fac775}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1240px;margin:0 auto;padding:32px 20px 60px}
+h1{font-size:28px;font-weight:600;margin:0 0 6px}
+h2{font-size:19px;font-weight:600;margin:0}
+.lead{color:var(--muted);margin:0 0 18px;max-width:900px}
+.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:13px;color:var(--muted);margin:0 0 24px}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:6px;border:1px solid}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:28px}
+.head{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:8px}
+.head p{flex-basis:100%;margin:0;color:var(--muted);font-size:14px}
+.ctrl{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.scen{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 2px;font-size:13px;color:var(--muted)}
+button{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:5px 12px;cursor:pointer}
+button:hover{border-color:var(--belt2)}
+button.primary{background:var(--ink);color:var(--card);border-color:var(--ink)}
+button.sel{border-color:var(--agB);background:var(--ag);color:var(--agInk)}
+svg{width:100%;height:auto;display:block;margin:6px 0 6px}
+svg text{fill:var(--ink);font-family:inherit}
+.belt-move{stroke-dasharray:10 14;animation:run .6s linear infinite;animation-play-state:paused}
+.running .belt-move{animation-play-state:running}
+@keyframes run{to{stroke-dashoffset:-24}}
+.station{transition:opacity .3s}
+.station rect.body{stroke-width:1;transition:stroke-width .2s}
+.station.t-agent rect.body{fill:var(--ag);stroke:var(--agB)}
+.station.t-workflow rect.body{fill:var(--wf);stroke:var(--wfB)}
+.station.t-function rect.body{fill:var(--fn);stroke:var(--fnB)}
+.station.t-agent text.in{fill:var(--agInk)}.station.t-workflow text.in{fill:var(--wfInk)}.station.t-function text.in{fill:var(--fnInk)}
+.station.active rect.body{stroke:var(--ink);stroke-width:3}
+.station.skip{opacity:.3}
+.station text.num{font-size:11px;font-weight:600}
+.station text.lbl{font-size:12.5px;font-weight:600}
+.station text.badge{font-size:10.5px;fill:var(--muted)}
+.station text.sub{font-size:11px;fill:var(--muted)}
+.trail{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:12px;margin:4px 0 12px}
+.trail span{padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.trail span.on{border-color:var(--ink);color:var(--ink);font-weight:600}
+.trail span.t-agent{background:var(--ag);color:var(--agInk);border-color:var(--agB)}
+.trail b{color:var(--muted);font-weight:400}
+.stats{font-size:12.5px;color:var(--muted);margin-left:auto}
+.panel{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;border-top:1px solid var(--line);padding-top:14px}
+.panel h3{font-size:13px;font-weight:600;margin:0 0 6px;color:var(--muted)}
+.panel .what{font-size:15px;margin:0 0 4px}
+.panel .what b{font-weight:600}
+pre{margin:0;background:var(--code);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font:12.5px/1.55 ui-monospace,"Cascadia Mono","Segoe UI Mono",Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;max-height:260px;overflow:auto}
+.libs span{display:inline-block;font:12px ui-monospace,Menlo,monospace;background:var(--code);border:1px solid var(--line);border-radius:999px;padding:1px 9px;margin:4px 4px 0 0}
+.why{font-size:13.5px;color:var(--muted);margin-top:8px}
+.org{font-size:13.5px;border-left:3px solid var(--line);padding:2px 0 2px 12px;color:var(--muted);margin:8px 0 0}
+.org b{color:var(--ink)}
+footer{color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<main>
+<h1>Băng chuyền dữ liệu RAG</h1>
+<p class="lead">Mỗi gói hàng là dữ liệu thật đi qua hệ thống. Tới mỗi khâu, gói hàng dừng lại, được "gia công" và đổi hình dạng. Ở băng chuyền ②, đường đi <b>không cố định</b>: Researcher là agent nên tự quyết gọi tool nào, mấy lần, khi nào dừng. Chọn câu hỏi khác nhau để thấy gói hàng đi đường khác nhau.</p>
+<div class="legend">
+<span><i style="background:var(--ag);border-color:var(--agB)"></i>Agent: LLM tự quyết bước tiếp theo</span>
+<span><i style="background:var(--wf);border-color:var(--wfB)"></i>Workflow: có gọi LLM nhưng luôn làm cùng một việc</span>
+<span><i style="background:var(--fn);border-color:var(--fnB)"></i>Function: code cố định, không có LLM</span>
+</div>
+
+<section id="ingest"></section>
+<section id="query"></section>
+
+<footer>Ví dụ dùng bộ dữ liệu demo-corpus (sổ tay ABC Tech giả lập + tóm tắt Bộ luật Lao động 2019). Số liệu điểm và số chiều vector chỉ để minh hoạ.</footer>
+</main>
+
+<script>
+const NS = "http://www.w3.org/2000/svg";
+
+/* ---------- ① NẠP DỮ LIỆU ---------- */
+const INGEST = {
+  title: "① Băng chuyền nạp dữ liệu (offline)",
+  desc: "Chạy một lần bằng scripts/ingest.py. Toàn bộ là function: luôn chạy cùng một quy trình, không cần suy nghĩ.",
+  stations: [
+    { name: "File gốc", sub: "data/raw", type: "function", libs: ["pathlib"], why: "Lọc theo đuôi file để bỏ qua file rác (.DS_Store, file tạm)." },
+    { name: "Hash check", sub: "manifest.json", type: "function", libs: ["hashlib", "json"], why: "Ingest lại chỉ tốn vài giây vì không embed lại file cũ." },
+    { name: "Load & clean", sub: "PDF → text", type: "function", libs: ["pypdf", "langchain-community"], why: "Footer lặp lại ở mọi trang sẽ làm nhiễu kết quả search nếu không bỏ." },
+    { name: "Chunk theo Điều", sub: "regex", type: "function", libs: ["re", "langchain-text-splitters"], why: "Mỗi chunk là một đơn vị pháp lý trọn vẹn nên trích dẫn được chính xác. Tài liệu không phải luật thì dùng RecursiveCharacterTextSplitter." },
+    { name: "Embed", sub: "gọi model, theo lô", type: "function", libs: ["langchain-openai / langchain-ollama"], why: "Có gọi embedding model nhưng không có LLM nào quyết định gì, nên vẫn là function. Gọi theo lô nhanh hơn và ít bị rate limit." },
+    { name: "Upsert Chroma", sub: "data/chroma_db", type: "function", libs: ["chromadb"], why: "Id cố định nên chạy lại không sinh bản trùng. Xoá trước để không còn chunk mồ côi khi file ngắn đi." }
+  ],
+  scenarios: [{ label: "", steps: [
+    { s: 0, pkg: ["doc", "PDF"], what: "Quét thư mục <b>data/raw</b>, lấy các file .pdf .txt .md.", input: "—",
+      output: "data/raw/labor_law_2019.pdf    (412 KB)\ndata/raw/employee_handbook.pdf (51 KB)\ndata/raw/company_faq.txt      (2 KB)" },
+    { s: 1, pkg: ["doc", "PDF #"], what: "Tính SHA-256 từng file, so với <b>manifest.json</b>. File không đổi thì bỏ qua.", input: "labor_law_2019.pdf",
+      output: 'sha256 = "9f2c…a41e"\nmanifest["labor_law_2019.pdf"] = (chưa có)\n→ FILE MỚI, tiếp tục xử lý' },
+    { s: 2, pkg: ["pages", "120 trang"], what: "Đọc từng trang thành <b>Document</b>, bỏ header/footer lặp lại và số trang.", input: "labor_law_2019.pdf (bytes)",
+      output: 'Document(\n  page_content="Điều 113. Nghỉ hằng năm\\n1. Người lao động làm việc đủ 12 tháng…",\n  metadata={"source": "labor_law_2019.pdf", "page": 47}\n)\n… tổng 120 Document' },
+    { s: 3, pkg: ["chunks", "220 chunk"], what: "Cắt tại mỗi dòng <b>Điều N.</b>, Điều dài thì tách tiếp theo Khoản. Gắn metadata.", input: "120 Document (theo trang)",
+      output: '{"id": "45/2019/QH14::D113",\n "text": "Điều 113. Nghỉ hằng năm\\n1. … 12 ngày làm việc …",\n "metadata": {"van_ban": "45/2019/QH14", "chuong": "VII",\n              "dieu": 113, "tieu_de": "Nghỉ hằng năm"}}\n… tổng 220 chunk' },
+    { s: 4, pkg: ["vec", "220 vector"], what: "Gửi chunk theo lô 64 cái cho <b>embedding model</b> được cấp, nhận về vector.", input: '"Điều 113. Nghỉ hằng năm\\n1. Người lao động…"',
+      output: "[0.0213, -0.1131, 0.0457, 0.0912, -0.0034, …]\n(số chiều tuỳ model, ví dụ 768 hoặc 1536)" },
+    { s: 5, pkg: ["db", "Đã lưu"], what: "Xoá chunk cũ của file, rồi <b>upsert</b> id + vector + text + metadata. Ghi hash vào manifest.", input: "220 × (id, vector, text, metadata)",
+      output: 'collection "docs": +220 bản ghi\nmanifest["labor_law_2019.pdf"] = "9f2c…a41e"' }
+  ]}]
+};
+
+/* ---------- ② TRẢ LỜI CÂU HỎI ---------- */
+const Q = { UI: 0, R: 1, LIST: 2, FUS: 3, SEARCH: 4, RRF: 5, ART: 6, HAND: 7, W: 8, V: 9, OUT: 10 };
+const QUERY = {
+  title: "② Băng chuyền trả lời câu hỏi (online)",
+  desc: "Tổ chức theo pipeline: graph LangGraph đóng vai người quản lý, luôn đi Researcher → Writer → Verify. Riêng bên trong Researcher là vòng lặp agent: sau mỗi tool, kết quả quay về Researcher để LLM quyết bước tiếp.",
+  loop: { from: Q.R, to: Q.ART },
+  toolBand: [Q.LIST, Q.ART],
+  stations: [
+    { name: "Câu hỏi", sub: "Streamlit", type: "function", libs: ["streamlit"], why: "" },
+    { name: "Researcher", sub: "LLM tự quyết", type: "agent", llm: true, libs: ["langgraph"], why: "Chỗ duy nhất là agent thật sự. Đường đi của cả băng chuyền thay đổi vì những quyết định ở đây." },
+    { name: "list_documents", sub: "tool", type: "function", libs: ["mcp", "chromadb"], why: "Giúp agent biết đang có văn bản nào, khớp được cả tên gõ sai." },
+    { name: "Fusion", sub: "trong search tool", type: "workflow", llm: true, libs: ["langchain-core"], why: "Luôn viết lại thành 4 biến thể, không quyết định gì, nên là workflow (Bonus A). Người dùng hỏi văn nói, luật viết văn pháp lý." },
+    { name: "Search ×4", sub: "MCP → Chroma", type: "function", libs: ["mcp", "langchain-mcp-adapters", "chromadb"], why: "Bốn lần search chạy song song nên không chậm hơn bao nhiêu." },
+    { name: "RRF", sub: "gộp xếp hạng", type: "function", libs: ["(tự viết ~10 dòng)"], why: "Điểm = Σ 1/(60 + hạng). Chunk xuất hiện ở nhiều danh sách được cộng điểm, nên chunk thật sự liên quan nổi lên đầu." },
+    { name: "get_article", sub: "tool, nguyên văn", type: "function", libs: ["chromadb (get theo id)"], why: "Tra thẳng theo id, không phụ thuộc vào search ngữ nghĩa." },
+    { name: "Bàn giao", sub: "ResearchNotes", type: "function", libs: ["pydantic"], why: "Schema rõ ràng nên chứng minh được hai agent trao đổi gì với nhau (Bonus C). Graph chuyển tiếp, không có LLM điều phối." },
+    { name: "Writer", sub: "không có tool", type: "workflow", llm: true, libs: ["langchain-core (structured output)"], why: "Luôn nhận ResearchNotes rồi viết ra, không chọn hướng đi nên là workflow. Không gọi được tool nên khó bịa." },
+    { name: "Verify", sub: "code, không LLM", type: "function", libs: ["chromadb"], why: "Kiểm tra trích dẫn phải cố định, không được linh hoạt. Sai thì trả lại Writer tối đa 1 lần." },
+    { name: "Câu trả lời", sub: "UI", type: "function", libs: ["streamlit"], why: "" }
+  ],
+  scenarios: [
+    { label: "So sánh 2 nguồn", q: "Phép năm của công ty có cao hơn luật không?", steps: [
+      { s: Q.UI, pkg: ["q", "1 câu"], what: "Người dùng gửi câu hỏi.", input: "—", output: '"Phép năm của công ty có cao hơn luật không?"' },
+      { s: Q.R, pkg: ["tool", "tool call"], what: "Researcher nghĩ: cần biết có những văn bản nào.", input: "câu hỏi + danh sách 3 tool",
+        output: "Thought: cần phép năm ở 2 nguồn, trước hết xem có văn bản nào.\nAction: list_documents()" },
+      { s: Q.LIST, pkg: ["doc", "3 file"], what: "Tool trả về danh sách văn bản.", input: "list_documents()",
+        output: "45/2019/QH14 (Bộ luật Lao động, hiệu lực 2021-01-01)\nemployee_handbook.pdf (Sổ tay ABC Tech v3.0)\ncompany_faq.txt" },
+      { s: Q.R, pkg: ["tool", "tool call"], what: "Observation quay về. Researcher quyết định search cả hai nguồn.", input: "Observation: 3 văn bản",
+        output: 'Thought: có sổ tay và luật, search phép năm ở cả hai.\nAction: search_documents("phép năm", van_ban=["employee_handbook.pdf", "45/2019/QH14"])' },
+      { s: Q.FUS, pkg: ["qs", "4 câu"], what: "Bên trong search tool: viết lại thành <b>4 biến thể</b>.", input: '"phép năm"',
+        output: '1. "số ngày nghỉ hằng năm theo sổ tay nhân viên"\n2. "nghỉ hằng năm hưởng nguyên lương Bộ luật Lao động"\n3. "ngày phép tăng thêm theo thâm niên"\n4. "so sánh chế độ nghỉ phép công ty và pháp luật"' },
+      { s: Q.SEARCH, pkg: ["chunks", "20 chunk"], what: "Embed từng biến thể, lấy top-5 trong Chroma, lọc theo văn bản.", input: "4 biến thể × top-5",
+        output: "biến thể 1 → [HB::2.2, HB::2.3, HB::2.4, …]\nbiến thể 2 → [D113, D114, D115, …]\nbiến thể 3 → [D114, HB::2.2, D113, …]\nbiến thể 4 → [HB::2.2, D113, D112, …]" },
+      { s: Q.RRF, pkg: ["rank", "top 5"], what: "Gộp 4 danh sách bằng <b>Reciprocal Rank Fusion</b>.", input: "4 danh sách × 5 chunk (có trùng)",
+        output: "1. HB::2.2  (phép năm 15 ngày)     0.0650\n2. D113     (nghỉ hằng năm 12 ngày) 0.0645\n3. D114     (+1 ngày / 5 năm)      0.0484\n4. HB::2.3  (chuyển phép)          0.0164\n5. D115     (nghỉ việc riêng)      0.0161" },
+      { s: Q.R, pkg: ["tool", "tool call"], what: "Observation quay về. Researcher muốn nguyên văn Điều 113 để trích dẫn.", input: "Observation: top 5 chunk",
+        output: 'Thought: đã có số liệu, cần nguyên văn luật để trích dẫn chính xác.\nAction: get_article("45/2019/QH14", 113)' },
+      { s: Q.ART, pkg: ["doc", "Điều 113"], what: "Tool trả về nguyên văn điều luật.", input: 'get_article("45/2019/QH14", 113)',
+        output: "Điều 113. Nghỉ hằng năm\n1. Người lao động làm việc đủ 12 tháng cho một người sử dụng lao động thì được nghỉ hằng năm, hưởng nguyên lương:\n a) 12 ngày làm việc đối với người làm công việc trong điều kiện bình thường; …" },
+      { s: Q.R, pkg: ["json", "JSON"], what: "Researcher thấy <b>đã đủ</b> thông tin nên dừng vòng lặp.", input: "Observation: nguyên văn Điều 113",
+        output: "Thought: đủ dữ liệu từ cả hai nguồn, dừng tìm kiếm.\n(không còn tool call → thoát vòng lặp)" },
+      { s: Q.HAND, pkg: ["json", "JSON"], what: "Graph chuyển <b>ResearchNotes</b> sang Writer.", input: "lịch sử tool call + các chunk",
+        output: '{"findings": [\n  {"claim": "Công ty: 15 ngày phép, +1 ngày mỗi 3 năm",\n   "van_ban": "employee_handbook.pdf", "muc": "2.2"},\n  {"claim": "Luật: 12 ngày, +1 ngày mỗi 5 năm",\n   "van_ban": "45/2019/QH14", "dieu": 113, "khoan": 1}],\n "gaps": []}' },
+      { s: Q.W, pkg: ["ans", "Bản nháp"], what: "Writer chỉ đọc ResearchNotes và viết câu trả lời.", input: "ResearchNotes",
+        output: '{"ket_luan": "Có, cao hơn luật.",\n "can_cu": [{"van_ban": "45/2019/QH14", "dieu": 113, "khoan": 1},\n            {"van_ban": "employee_handbook.pdf", "muc": "2.2"}],\n "cau_hoi_goi_y": ["Phép năm chưa dùng hết thì sao?", …]}' },
+      { s: Q.V, pkg: ["check", "Đã kiểm"], what: "Đối chiếu trích dẫn với metadata trong Chroma.", input: "can_cu = [D113 k1, HB 2.2]",
+        output: "45/2019/QH14 · Điều 113 · khoản 1   ✓ tồn tại\nemployee_handbook.pdf · mục 2.2      ✓ tồn tại" },
+      { s: Q.OUT, pkg: ["ans", "Trả lời"], what: "Hiện câu trả lời kèm căn cứ và nút gợi ý.", input: "LegalAnswer đã kiểm",
+        output: "Kết luận: Có. Công ty cho 15 ngày phép, luật tối thiểu 12 ngày.\nThâm niên: công ty +1 ngày mỗi 3 năm, luật +1 ngày mỗi 5 năm.\nCăn cứ: Điều 113 khoản 1 BLLĐ 2019; mục 2.2 sổ tay." }
+    ]},
+    { label: "Tra nguyên văn", q: "Điều 113 nói gì?", steps: [
+      { s: Q.UI, pkg: ["q", "1 câu"], what: "Người dùng gửi câu hỏi.", input: "—", output: '"Điều 113 nói gì?"' },
+      { s: Q.R, pkg: ["tool", "tool call"], what: "Researcher thấy đã có số Điều nên <b>không cần search</b>.", input: "câu hỏi + danh sách 3 tool",
+        output: 'Thought: người dùng nêu rõ số Điều, tra thẳng là đủ.\nAction: get_article("45/2019/QH14", 113)' },
+      { s: Q.ART, pkg: ["doc", "Điều 113"], what: "Tool trả về nguyên văn.", input: 'get_article("45/2019/QH14", 113)',
+        output: "Điều 113. Nghỉ hằng năm\n1. … 12 / 14 / 16 ngày làm việc tuỳ điều kiện …\n2. Làm chưa đủ 12 tháng thì tính theo tỷ lệ …" },
+      { s: Q.R, pkg: ["json", "JSON"], what: "Đủ thông tin sau <b>1 lần gọi tool</b>, dừng vòng lặp.", input: "Observation: nguyên văn Điều 113",
+        output: "Thought: đã có nguyên văn, dừng.\n(không còn tool call → thoát vòng lặp)" },
+      { s: Q.HAND, pkg: ["json", "JSON"], what: "Bàn giao cho Writer.", input: "nguyên văn Điều 113",
+        output: '{"findings": [{"claim": "Nghỉ hằng năm 12/14/16 ngày", "van_ban": "45/2019/QH14", "dieu": 113}],\n "gaps": []}' },
+      { s: Q.W, pkg: ["ans", "Bản nháp"], what: "Writer tóm tắt dễ hiểu.", input: "ResearchNotes",
+        output: '{"ket_luan": "Điều 113 quy định số ngày nghỉ hằng năm hưởng nguyên lương.", …}' },
+      { s: Q.V, pkg: ["check", "Đã kiểm"], what: "Kiểm trích dẫn.", input: "can_cu = [D113]", output: "45/2019/QH14 · Điều 113   ✓ tồn tại" },
+      { s: Q.OUT, pkg: ["ans", "Trả lời"], what: "Hiện câu trả lời.", input: "LegalAnswer đã kiểm",
+        output: "Điều 113: làm đủ 12 tháng được nghỉ 12 ngày (bình thường), 14 ngày (nặng nhọc, chưa thành niên, khuyết tật), 16 ngày (đặc biệt nặng nhọc)." }
+    ]},
+    { label: "Không có căn cứ", q: "Nghỉ thai sản được mấy tháng?", steps: [
+      { s: Q.UI, pkg: ["q", "1 câu"], what: "Người dùng gửi câu hỏi.", input: "—", output: '"Nghỉ thai sản được mấy tháng?"' },
+      { s: Q.R, pkg: ["tool", "tool call"], what: "Researcher quyết định search.", input: "câu hỏi + danh sách 3 tool",
+        output: 'Thought: cần quy định về thai sản.\nAction: search_documents("nghỉ thai sản")' },
+      { s: Q.FUS, pkg: ["qs", "4 câu"], what: "Viết lại thành 4 biến thể.", input: '"nghỉ thai sản"',
+        output: '1. "chế độ thai sản lao động nữ"\n2. "thời gian nghỉ sinh con"\n3. "bảo hiểm xã hội thai sản"\n4. "nghỉ trước và sau khi sinh"' },
+      { s: Q.SEARCH, pkg: ["chunks", "20 chunk"], what: "Search trong Chroma.", input: "4 biến thể × top-5",
+        output: "Kết quả gần nhất: D115 (nghỉ việc riêng), HB::2.5 (nghỉ ốm), D113 …\nKhông chunk nào nhắc tới thai sản." },
+      { s: Q.RRF, pkg: ["rank", "top 5"], what: "Gộp xếp hạng, điểm đều thấp.", input: "4 danh sách",
+        output: "1. D115     0.0312\n2. HB::2.5  0.0298\n… (không có chunk nào thật sự liên quan)" },
+      { s: Q.R, pkg: ["tool", "tool call"], what: "Researcher thấy kết quả không liên quan nên <b>thử cách khác</b>.", input: "Observation: top 5 không liên quan",
+        output: 'Thought: không thấy thai sản. Thử từ khoá khác.\nAction: search_documents("lao động nữ sinh con")' },
+      { s: Q.FUS, pkg: ["qs", "4 câu"], what: "Lần 2: viết lại thành 4 biến thể khác.", input: '"lao động nữ sinh con"',
+        output: '1. "quyền lợi lao động nữ khi mang thai"\n2. "nghỉ khám thai"\n3. "Chương X lao động nữ"\n4. "Luật Bảo hiểm xã hội thai sản"' },
+      { s: Q.SEARCH, pkg: ["chunks", "20 chunk"], what: "Search lần 2.", input: "4 biến thể × top-5", output: "Vẫn không có chunk nào về thai sản." },
+      { s: Q.RRF, pkg: ["rank", "top 5"], what: "Gộp xếp hạng lần 2.", input: "4 danh sách", output: "Điểm cao nhất 0.0290, không liên quan." },
+      { s: Q.R, pkg: ["json", "JSON"], what: "Researcher <b>quyết định dừng</b> và ghi nhận thiếu dữ liệu, thay vì đoán.", input: "Observation: vẫn không có",
+        output: "Thought: hệ thống chưa nạp Luật BHXH hoặc Chương lao động nữ. Dừng, ghi vào gaps.\n(không còn tool call → thoát vòng lặp)" },
+      { s: Q.HAND, pkg: ["json", "JSON"], what: "Bàn giao, findings rỗng, có gaps.", input: "2 lần search không kết quả",
+        output: '{"findings": [],\n "gaps": ["Không có văn bản nào về chế độ thai sản (Luật BHXH chưa được nạp)"]}' },
+      { s: Q.W, pkg: ["ans", "Bản nháp"], what: "Writer đọc gaps và viết câu trả lời <b>không bịa</b>.", input: "ResearchNotes (findings rỗng)",
+        output: '{"ket_luan": "Chưa đủ căn cứ để trả lời.",\n "can_cu": [],\n "loi_khuyen": "Cần nạp Luật Bảo hiểm xã hội để tra cứu chế độ thai sản."}' },
+      { s: Q.V, pkg: ["check", "Đã kiểm"], what: "Không có trích dẫn nào để kiểm, cho qua.", input: "can_cu = []", output: "Không có trích dẫn → hợp lệ" },
+      { s: Q.OUT, pkg: ["ans", "Trả lời"], what: "Trả lời trung thực.", input: "LegalAnswer",
+        output: "Tài liệu hiện có chưa quy định về nghỉ thai sản. Bạn có thể nạp thêm Luật Bảo hiểm xã hội để mình tra cứu." }
+    ]},
+    { label: "Tên file gõ sai", q: "Tóm tắt file so tay nhan vien", steps: [
+      { s: Q.UI, pkg: ["q", "1 câu"], what: "Người dùng gửi câu hỏi, tên file gõ không dấu.", input: "—", output: '"Tóm tắt file so tay nhan vien"' },
+      { s: Q.R, pkg: ["tool", "tool call"], what: "Researcher không chắc tên file nên <b>xem danh sách trước</b>.", input: "câu hỏi + danh sách 3 tool",
+        output: "Thought: \"so tay nhan vien\" không phải tên file chính xác, cần xem danh sách.\nAction: list_documents()" },
+      { s: Q.LIST, pkg: ["doc", "3 file"], what: "Tool trả về danh sách.", input: "list_documents()",
+        output: "45/2019/QH14\nemployee_handbook.pdf  (tiêu đề: Sổ tay nhân viên ABC Tech)\ncompany_faq.txt" },
+      { s: Q.R, pkg: ["tool", "tool call"], what: "Researcher <b>tự khớp</b> \"so tay nhan vien\" với employee_handbook.pdf.", input: "Observation: 3 văn bản",
+        output: 'Thought: "Sổ tay nhân viên" chính là employee_handbook.pdf.\nAction: search_documents("nội dung chính", van_ban="employee_handbook.pdf")' },
+      { s: Q.FUS, pkg: ["qs", "4 câu"], what: "Viết lại thành 4 biến thể.", input: '"nội dung chính"',
+        output: '1. "giờ làm việc"  2. "ngày nghỉ, phép năm"\n3. "thử việc"      4. "phúc lợi, phụ cấp"' },
+      { s: Q.SEARCH, pkg: ["chunks", "20 chunk"], what: "Search, chỉ trong sổ tay.", input: "4 biến thể × top-5, van_ban = handbook", output: "HB::1.x, HB::2.x, HB::3.x, HB::4.x, HB::5.x …" },
+      { s: Q.RRF, pkg: ["rank", "top 5"], what: "Gộp xếp hạng.", input: "4 danh sách", output: "1. HB::2.2  2. HB::1.2  3. HB::3.1  4. HB::4.1  5. HB::5.1" },
+      { s: Q.R, pkg: ["json", "JSON"], what: "Đủ để tóm tắt, dừng.", input: "Observation: top 5 chunk", output: "Thought: đã phủ đủ 5 chương, dừng.\n(không còn tool call → thoát vòng lặp)" },
+      { s: Q.HAND, pkg: ["json", "JSON"], what: "Bàn giao cho Writer.", input: "5 chunk",
+        output: '{"findings": [{"claim": "40 giờ/tuần, OT tối đa 30h/tháng", …},\n              {"claim": "15 ngày phép năm", …}, …],\n "gaps": []}' },
+      { s: Q.W, pkg: ["ans", "Bản nháp"], what: "Writer viết bản tóm tắt.", input: "ResearchNotes", output: '{"ket_luan": "Sổ tay gồm 5 chương: …", …}' },
+      { s: Q.V, pkg: ["check", "Đã kiểm"], what: "Kiểm trích dẫn.", input: "can_cu = [HB 1.2, 2.2, 3.1, 4.1, 5.1]", output: "Tất cả ✓ tồn tại" },
+      { s: Q.OUT, pkg: ["ans", "Trả lời"], what: "Hiện bản tóm tắt.", input: "LegalAnswer đã kiểm",
+        output: "Sổ tay nhân viên ABC Tech gồm 5 chương: giờ làm việc, ngày nghỉ, thử việc, phúc lợi, kỷ luật. …" }
+    ]}
+  ]
+};
+
+/* ---------- vẽ ---------- */
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function drawPackage(g, kind, label) {
+  g.innerHTML = "";
+  const fillA = "#FAECE7", strokeA = "#D85A30", ink = "#712B13";
+  const box = (x, y, w, h) => el("rect", { x, y, width: w, height: h, rx: 3, fill: fillA, stroke: strokeA, "stroke-width": 1.2 }, g);
+  switch (kind) {
+    case "doc": box(-12, -34, 24, 30); el("path", { d: "M-7 -26h14M-7 -20h14M-7 -14h9", stroke: strokeA, "stroke-width": 1.2 }, g); break;
+    case "pages": box(-6, -36, 22, 28); box(-11, -33, 22, 28); box(-16, -30, 22, 28); break;
+    case "chunks": [-20, -7, 6].forEach((x, i) => box(x, -22 - (i % 2) * 6, 12, 16)); box(-14, -40, 12, 14); box(0, -42, 12, 14); break;
+    case "vec": [8, 18, 11, 22, 14, 6].forEach((h, i) => el("rect", { x: -18 + i * 6.5, y: -6 - h, width: 4.5, height: h, rx: 1, fill: "#EF9F27" }, g)); break;
+    case "db": [0, 1, 2].forEach(i => el("ellipse", { cx: 0, cy: -10 - i * 10, rx: 15, ry: 5, fill: "#5DCAA5", stroke: "#0F6E56", "stroke-width": 1 }, g)); break;
+    case "q": el("rect", { x: -18, y: -30, width: 36, height: 22, rx: 10, fill: fillA, stroke: strokeA, "stroke-width": 1.2 }, g); el("path", { d: "M-8 -8l-4 6l9 -6", fill: fillA, stroke: strokeA, "stroke-width": 1.2 }, g); break;
+    case "qs": [0, 1, 2, 3].forEach(i => el("rect", { x: -20 + i * 3, y: -38 + i * 7, width: 30, height: 10, rx: 5, fill: fillA, stroke: strokeA, "stroke-width": 1 }, g)); break;
+    case "tool": el("circle", { cx: 0, cy: -20, r: 13, fill: "#FAEEDA", stroke: "#BA7517", "stroke-width": 1.2 }, g); el("path", { d: "M-5 -20h10M0 -25v10", stroke: "#BA7517", "stroke-width": 2 }, g); break;
+    case "rank": [26, 20, 14, 9, 5].forEach((w, i) => el("rect", { x: -16, y: -40 + i * 7, width: w, height: 5, rx: 1.5, fill: i === 0 ? "#D85A30" : "#F0997B" }, g)); break;
+    case "json": box(-16, -36, 32, 30); el("text", { x: 0, y: -15, "text-anchor": "middle", "font-size": 14, "font-family": "ui-monospace,monospace", fill: ink }, g).textContent = "{ }"; break;
+    case "ans": el("rect", { x: -20, y: -36, width: 40, height: 26, rx: 6, fill: "#EAF3DE", stroke: "#3B6D11", "stroke-width": 1.2 }, g); el("path", { d: "M-12 -28h24M-12 -22h18M-12 -16h12", stroke: "#3B6D11", "stroke-width": 1.2 }, g); break;
+    case "check": el("circle", { cx: 0, cy: -21, r: 14, fill: "#EAF3DE", stroke: "#3B6D11", "stroke-width": 1.2 }, g); el("path", { d: "M-6 -21l4 5l8 -10", fill: "none", stroke: "#3B6D11", "stroke-width": 2.2, "stroke-linecap": "round" }, g); break;
+  }
+  el("text", { x: 0, y: -50, "text-anchor": "middle", "font-size": 11.5, "font-weight": 600 }, g).textContent = label;
+}
+const TYPE_LABEL = { agent: "Agent", workflow: "Workflow · LLM", function: "Function" };
+
+function buildBelt(id, cfg) {
+  const root = document.getElementById(id);
+  const n = cfg.stations.length, W = 1300, left = 75, right = W - 75;
+  const xs = cfg.stations.map((_, i) => left + (right - left) * i / (n - 1));
+  const beltY = 172, H = cfg.loop ? 325 : 250;
+  const bw = Math.min(140, (xs[1] - xs[0]) - 12);
+
+  root.innerHTML = `<div class="head"><h2>${cfg.title}</h2>
+    <div class="ctrl"><button class="primary" data-a="play">▶ Chạy</button><button data-a="step">⏭ Bước tiếp</button><button data-a="reset">↺ Làm lại</button></div>
+    <p>${cfg.desc}</p></div>`;
+  let scenBar = null;
+  if (cfg.scenarios.length > 1) {
+    scenBar = document.createElement("div"); scenBar.className = "scen";
+    scenBar.innerHTML = "Chọn câu hỏi:" + cfg.scenarios.map((s, i) => `<button data-s="${i}" title="${s.q}">${s.label}: “${s.q}”</button>`).join("");
+    root.appendChild(scenBar);
+  }
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": cfg.title }, root);
+
+  if (cfg.toolBand) {
+    const [a, b] = cfg.toolBand, x0 = xs[a] - bw / 2 - 8, x1 = xs[b] + bw / 2 + 8;
+    el("rect", { x: x0, y: beltY + 22, width: x1 - x0, height: 52, rx: 8, fill: "var(--band)" }, svg);
+    el("text", { x: (x0 + x1) / 2, y: beltY + 66, "text-anchor": "middle", "font-size": 12, "font-weight": 600, fill: "var(--bandInk)" }, svg).textContent = "Tools · chạy trên MCP server";
+  }
+  if (cfg.loop) {
+    const xa = xs[cfg.loop.from], xb = xs[cfg.loop.to], d = 125;
+    el("path", { d: `M${xb} ${beltY + 12} C${xb} ${beltY + d}, ${xa} ${beltY + d}, ${xa} ${beltY + 12}`, fill: "none", stroke: "var(--loop)", "stroke-width": 2, "stroke-dasharray": "6 5", "marker-end": "url(#ah-" + id + ")" }, svg);
+    const defs = el("defs", {}, svg);
+    const m = el("marker", { id: "ah-" + id, viewBox: "0 0 10 10", refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, defs);
+    el("path", { d: "M2 1L8 5L2 9", fill: "none", stroke: "var(--loop)", "stroke-width": 1.6, "stroke-linecap": "round" }, m);
+    el("text", { x: (xa + xb) / 2, y: beltY + d + 4, "text-anchor": "middle", "font-size": 12.5, "font-weight": 600, fill: "var(--loop)" }, svg).textContent = "↺ Vòng lặp agent: Observation quay về Researcher, LLM quyết gọi tiếp hay dừng";
+  }
+
+  el("line", { x1: left - 45, y1: beltY, x2: right + 45, y2: beltY, stroke: "var(--belt)", "stroke-width": 14, "stroke-linecap": "round" }, svg);
+  el("line", { x1: left - 45, y1: beltY, x2: right + 45, y2: beltY, stroke: "var(--belt2)", "stroke-width": 4, class: "belt-move" }, svg);
+  [left - 45, right + 45].forEach(x => el("circle", { cx: x, cy: beltY, r: 11, fill: "var(--roller)", stroke: "var(--belt)", "stroke-width": 2 }, svg));
+
+  const stEls = cfg.stations.map((s, i) => {
+    const g = el("g", { class: "station t-" + s.type }, svg), x = xs[i];
+    el("text", { class: "badge", x, y: 24, "text-anchor": "middle" }, g).textContent = TYPE_LABEL[s.type];
+    el("rect", { class: "body", x: x - bw / 2, y: 32, width: bw, height: 48, rx: 8 }, g);
+    el("path", { d: `M${x - 12} 80 L${x - 8} 92 L${x + 8} 92 L${x + 12} 80`, fill: "var(--belt2)" }, g);
+    el("text", { class: "num in", x, y: 50, "text-anchor": "middle" }, g).textContent = String(i + 1).padStart(2, "0");
+    el("text", { class: "lbl in", x, y: 69, "text-anchor": "middle" }, g).textContent = s.name;
+    el("text", { class: "sub", x, y: beltY + 40, "text-anchor": "middle" }, g).textContent = s.sub;
+    return g;
+  });
+
+  const pkg = el("g", {}, svg);
+  const trailBox = document.createElement("div"); trailBox.className = "trail"; root.appendChild(trailBox);
+  const panel = document.createElement("div"); panel.className = "panel"; root.appendChild(panel);
+  if (id === "query") {
+    const org = document.createElement("p"); org.className = "org";
+    org.innerHTML = "<b>Tổ chức multi-agent:</b> pipeline, graph là người quản lý (không tốn LLM để điều phối). Researcher → Writer → Verify luôn theo thứ tự này nên mọi câu trả lời đều qua bước kiểm tra trích dẫn. Chỉ có đoạn trong vòng lặp là đổi theo câu hỏi.";
+    root.appendChild(org);
+  }
+
+  let sc = 0, steps = cfg.scenarios[0].steps, k = 0, x = xs[steps[0].s], y = beltY - 9;
+  let running = false, raf = null, timer = null;
+
+  function place() { pkg.setAttribute("transform", `translate(${x},${y})`); }
+  function llmCount(upto) { return steps.slice(0, upto + 1).filter(st => cfg.stations[st.s].llm).length; }
+  function render() {
+    const step = steps[k], s = cfg.stations[step.s];
+    const used = new Set(steps.map(st => st.s));
+    stEls.forEach((g, i) => { g.classList.toggle("active", i === step.s); g.classList.toggle("skip", !used.has(i)); });
+    drawPackage(pkg, step.pkg[0], step.pkg[1]);
+    const toolCalls = steps.slice(0, k + 1).filter(st => [Q.LIST, Q.SEARCH, Q.ART].includes(st.s)).length;
+    trailBox.innerHTML = "<b>Đường đi:</b> " + steps.map((st, i) =>
+      `<span class="${i === k ? "on " : ""}${cfg.stations[st.s].type === "agent" ? "t-agent" : ""}">${cfg.stations[st.s].name}</span>`).join("<b>→</b>") +
+      (cfg.loop ? `<span class="stats" style="border:none">Bước ${k + 1}/${steps.length} · gọi LLM: ${llmCount(k)} lần · gọi tool: ${toolCalls} lần</span>` : `<span class="stats" style="border:none">Khâu ${k + 1}/${steps.length}</span>`);
+    panel.innerHTML = `<div><h3>${s.name} · ${TYPE_LABEL[s.type]}</h3><p class="what">${step.what}</p>
+        <div class="libs">${s.libs.map(l => `<span>${l}</span>`).join("")}</div>${s.why ? `<p class="why">${s.why}</p>` : ""}</div>
+      <div><h3>Dữ liệu vào</h3><pre></pre></div><div><h3>Dữ liệu ra</h3><pre></pre></div>`;
+    const pres = panel.querySelectorAll("pre"); pres[0].textContent = step.input; pres[1].textContent = step.output;
+  }
+  function jump(i) { k = i; x = xs[steps[k].s]; y = beltY - 9; place(); render(); }
+  function moveTo(i, done) {
+    const fromX = x, toX = xs[steps[i].s], back = steps[i].s < steps[k].s, dur = back ? 1300 : 850, t0 = performance.now(), d = 125;
+    root.classList.add("running");
+    function f(now) {
+      const p = Math.min(1, (now - t0) / dur), e = p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+      if (back) {
+        const u = 1 - e, b0 = u * u * u, b1 = 3 * u * u * e, b2 = 3 * u * e * e, b3 = e * e * e;
+        x = b0 * fromX + b1 * fromX + b2 * toX + b3 * toX;
+        y = (b0 + b3) * (beltY - 9) + (b1 + b2) * (beltY + d - 20);
+      } else { x = fromX + (toX - fromX) * e; y = beltY - 9; }
+      place();
+      if (p < 1) raf = requestAnimationFrame(f); else { root.classList.remove("running"); k = i; y = beltY - 9; place(); render(); done && done(); }
+    }
+    raf = requestAnimationFrame(f);
+  }
+  function loop() {
+    if (!running) return;
+    if (k >= steps.length - 1) { stop(); return; }
+    moveTo(k + 1, () => { timer = setTimeout(loop, 1700); });
+  }
+  const playBtn = root.querySelector('[data-a="play"]');
+  function stop() { running = false; cancelAnimationFrame(raf); clearTimeout(timer); root.classList.remove("running"); playBtn.textContent = "▶ Chạy"; }
+  playBtn.onclick = () => {
+    if (running) { stop(); return; }
+    if (k >= steps.length - 1) jump(0);
+    running = true; playBtn.textContent = "⏸ Dừng"; timer = setTimeout(loop, 400);
+  };
+  root.querySelector('[data-a="step"]').onclick = () => { stop(); if (k < steps.length - 1) moveTo(k + 1); else jump(0); };
+  root.querySelector('[data-a="reset"]').onclick = () => { stop(); jump(0); };
+  function pick(i) {
+    stop(); sc = i; steps = cfg.scenarios[i].steps;
+    if (scenBar) scenBar.querySelectorAll("button").forEach((b, j) => b.classList.toggle("sel", j === i));
+    jump(0);
+  }
+  if (scenBar) scenBar.querySelectorAll("button").forEach(b => b.onclick = () => pick(+b.dataset.s));
+  pick(0);
+}
+
+buildBelt("ingest", INGEST);
+buildBelt("query", QUERY);
+</script>
+</body>
+</html>

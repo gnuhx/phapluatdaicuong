@@ -1,0 +1,58 @@
+# Trợ lý Luật Lao động – Document-aware AI Agent
+
+Bài thi cuối kỳ: hệ thống RAG + agent nhiều bước. Đề bài: `docs/de-thi.txt`.
+Phần được chấm: indexing + chunking giải thích được, tool tự thiết kế, agent nhiều bước (không phải RAG một lượt),
+hiển thị quá trình suy luận khi demo live, và vấn đáp về kiến trúc.
+
+## Nguồn task
+- Task nằm trên Trello, board **AI Agents** (MCP server `trello`). Mỗi card có checklist dạng `- [ ]` trong mô tả.
+- Thứ tự: Sprint 0 → 1 → 2 → 3 → 4 → 5. Không đụng list "📌 Backlog" trừ khi được yêu cầu.
+
+## Stack (đã chốt, không tự đổi)
+- Python 3.11+, LangGraph + langchain-core, langchain-openai
+- LLM + embedding: OpenAI qua `src/llm/factory.py` (đổi model chỉ bằng `.env`)
+- Vector store + dữ liệu: **MongoDB Atlas** (Vector Search `$vectorSearch`). KHÔNG dùng Chroma.
+  Collections: `documents`, `chunks` (text + embedding + metadata), `manifest`, `conversations`
+- UI: **Streamlit** (multipage: Chat, Tài liệu, Chunk inspector). React chỉ là Phase 2 trong backlog.
+- Bonus: Fusion RAG (multi-query + RRF), MCP server (FastMCP + langchain-mcp-adapters), multi-agent Researcher → Writer → Verify
+- Deploy: Docker Compose trên EC2, file gốc trên S3, secrets ở SSM
+
+## Kiến trúc (Ports & Adapters)
+```
+src/core/        models + interfaces (Protocol). Không import langchain, pymongo
+src/ingestion/   loaders, chunkers (luật theo Điều/Khoản; fallback Markdown/Recursive), pipeline ingest()
+src/retrieval/   MongoVectorRepository, VectorRetriever, FusionRetriever
+src/tools/       DocumentService (Python thuần) + langchain_tools.py (adapter)
+src/agents/      state, prompts, single_agent (ReAct), multi_agent, contracts, verify
+src/llm/         factory.py
+app/             streamlit_app.py + pages/
+mcp_server/      FastMCP bọc DocumentService
+scripts/         ingest.py (--preview), run_queries.py
+tests/
+```
+Phụ thuộc chỉ đi một chiều: app → agents → tools → retrieval → core.
+
+## Tài liệu chuẩn (đọc trước khi làm phần liên quan)
+- Giao diện: `docs/streamlit-prototype.html`. Bật nút "Hiện component" để thấy tên hàm `st.*` cho từng phần tử.
+- Luồng dữ liệu, agent vs workflow vs function: `docs/rag-bang-chuyen.html` (file này vẽ trước khi đổi stack: chỗ nào ghi Chroma thì hiểu là MongoDB Atlas)
+- Mẫu chunker theo Điều: `docs/reference/legal_chunker.py`
+- Bộ câu hỏi thử + đáp án mong đợi: `tests/test_queries.md`
+
+## Luật làm việc
+1. **Không đọc, in, hay commit `.env`** hay bất kỳ secret nào. Chỉ sửa `.env.example`.
+2. Test không gọi OpenAI hay MongoDB thật: dùng mock hoặc `--preview`. Chỉ gọi API thật khi được yêu cầu.
+3. Trước khi coi một card là xong: `pytest -q` và `ruff check .` phải qua.
+4. Mỗi card: một commit, message dạng `feat(sprint1): <tên card>`.
+5. Quyết định kỹ thuật quan trọng (chọn thư viện, tham số, đánh đổi) → ghi vào `DECISIONS.md`, kèm lý do.
+6. Docstring của tool viết kỹ: LLM chọn tool dựa vào đó.
+7. Code và comment tiếng Anh; nội dung hiển thị cho người dùng và prompt tiếng Việt.
+8. Việc cần tài khoản, tiền, hay thao tác trên AWS/Atlas console: **dừng lại, liệt kê cho người dùng tự làm.**
+
+## Quy trình mỗi card Trello
+1. Chuyển card sang "🔨 Đang làm"
+2. Làm theo checklist trong mô tả card và các luật ở trên
+3. Viết test, chạy pytest + ruff
+4. Sửa mô tả card: đổi `- [ ]` thành `- [x]` cho mục đã xong; comment lên card: file đã đổi + cách chạy thử
+5. Commit, chuyển card sang "✅ Xong"
+6. Hết sprint: DỪNG, tóm tắt và chờ người dùng review
+- docs/design/heatmap-tac-dong.html: chuẩn heatmap + schema impacts (dữ liệu trong file là minh hoạ, KHÔNG dùng làm dữ liệu thật)
