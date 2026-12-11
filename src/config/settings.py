@@ -1,0 +1,38 @@
+"""All runtime configuration. Change models by editing .env only."""
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=ROOT / ".env", extra="ignore")
+
+    openai_api_key: SecretStr | None = None
+    openai_base_url: str | None = None  # set this if the school provides its own gateway
+    mongodb_uri: SecretStr | None = None
+    mongodb_db: str = "phapluat"
+
+    chat_model: str = "gpt-5-mini"
+    embed_model: str = "text-embedding-3-small"
+    embed_dimensions: int = 1536  # must match embed_model; changing it means re-indexing
+
+    top_k: int = 5
+    chunk_size: int = 800  # fallback splitter (documents without "Điều")
+    chunk_overlap: int = 150
+    max_chars: int = 2000  # hard limit for every chunk
+    embed_batch_size: int = 64
+    suggestion_min_score: float = 0.65  # Atlas cosine score, 0..1
+
+    data_dir: Path = ROOT / "data" / "raw"
+    cache_dir: Path = ROOT / ".cache"
+    tessdata_dir: Path = ROOT / "tessdata"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
