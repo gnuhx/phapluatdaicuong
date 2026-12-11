@@ -1,0 +1,91 @@
+from pathlib import Path
+
+import pytest
+
+from src.config.settings import ROOT, Settings
+from src.core.models import SearchHit
+from src.ingestion.pipeline import make_ocr
+
+RAW = ROOT / "data" / "raw"
+
+
+def raw_file(name: str) -> Path:
+    """Real documents are not in git (data/ is ignored): skip when absent."""
+    path = RAW / name
+    if not path.exists():
+        pytest.skip(f"thiếu {path}")
+    return path
+
+
+@pytest.fixture(scope="session")
+def settings() -> Settings:
+    return Settings(_env_file=None)  # never read the real .env in tests
+
+
+@pytest.fixture(scope="session")
+def ocr_ready(settings):
+    if not make_ocr(settings).available:
+        pytest.skip("chưa cài OCR: bash scripts/setup_ocr.sh")
+
+
+class FakeRepo:
+    """In-memory ChunkRepository."""
+
+    def __init__(self):
+        self.manifests, self.docs, self.chunks = {}, {}, {}
+        self.taxonomy, self.pending, self.reviews = {}, [], []
+        self.suggestions, self.score = {}, 0.9
+
+    def manifest(self, source):
+        return self.manifests.get(source)
+
+    def so_hieu_owner(self, so_hieu):
+        return next((s for s, d in self.docs.items() if d.meta.so_hieu == so_hieu), None)
+
+    def replace_document(self, doc, vectors, manifest):
+        assert len(vectors) == len(doc.chunks)
+        self.chunks = {i: c for i, c in self.chunks.items()
+                       if c.metadata["source"] != doc.source}
+        self.chunks |= {c.id: c for c in doc.chunks}
+        self.docs[doc.source] = doc
+        self.manifests[doc.source] = manifest
+
+    def search(self, vector, k, filters=None):
+        rows = [c for c in self.chunks.values()
+                if all(c.metadata.get(f) == v for f, v in (filters or {}).items())]
+        return [SearchHit(c, self.score) for c in rows[:k]]
+
+    def save_suggestions(self, source, suggestions):
+        self.suggestions[source] = suggestions
+
+    def groups(self, loai):
+        return self.taxonomy.get(loai)
+
+    def save_groups(self, loai, groups):
+        self.taxonomy[loai] = groups
+
+    def add_pending_groups(self, loai, groups, source):
+        self.pending += [(loai, g, source) for g in groups]
+
+    def log_review(self, entry):
+        self.reviews.append(entry)
+
+
+class FakeEmbedder:
+    def __init__(self):
+        self.tokens_used, self.calls = 0, 0
+
+    def embed(self, texts):
+        self.calls += 1
+        self.tokens_used += sum(len(t) for t in texts)
+        return [[0.0, 1.0] for _ in texts]
+
+
+@pytest.fixture
+def repo():
+    return FakeRepo()
+
+
+@pytest.fixture
+def embedder():
+    return FakeEmbedder()
