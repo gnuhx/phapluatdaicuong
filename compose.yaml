@@ -1,0 +1,4 @@
+# Entry point so `docker compose ...` works from the repo root. Real file: infra/docker-compose.yml
+name: phapluat
+include:
+  - infra/docker-compose.yml

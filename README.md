@@ -2,7 +2,23 @@
 
 Document-aware AI Agent: RAG + LangGraph + MongoDB Atlas + Streamlit.
 
-## Cài đặt
+## Chạy bằng Docker Compose (khuyên dùng)
+
+```bash
+cp .env.example .env                          # điền OPENAI_API_KEY; MONGODB_URI để trống = dùng Mongo local
+docker compose up -d --build                  # app: http://localhost:8501, MongoDB: localhost:27017
+docker compose run --rm ingest --preview      # xem chunk, không tốn tiền
+docker compose run --rm ingest                # nạp thật (--auto), cần OPENAI_API_KEY
+docker compose run --rm test                  # ruff + pytest trong container
+docker compose logs -f app                    # xem log
+docker compose down                           # dừng (thêm -v để xoá dữ liệu Mongo)
+```
+
+MongoDB local là image `mongodb/mongodb-atlas-local`, có `$vectorSearch` giống Atlas trên cloud.
+Muốn dùng cluster thật thì ghi `MONGODB_URI=mongodb+srv://...` vào `.env` (xem D-012).
+Tài liệu đặt trong `data/raw/` được mount vào container.
+
+## Cài đặt không dùng Docker
 
 ```bash
 pip install uv
