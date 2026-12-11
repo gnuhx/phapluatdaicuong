@@ -1,0 +1,142 @@
+"""MongoDB Atlas adapter: every collection and every query lives here."""
+
+from __future__ import annotations
+
+import re
+import time
+from datetime import UTC, datetime
+from typing import Any
+
+from pymongo import MongoClient, ReplaceOne
+from pymongo.errors import CollectionInvalid
+from pymongo.operations import SearchIndexModel
+
+from src.config.settings import Settings
+from src.core.models import Chunk, PreparedDocument, SearchHit
+
+VECTOR_INDEX = "chunks_vector"
+FILTER_FIELDS = ["metadata.so_hieu", "metadata.loai_van_ban", "metadata.linh_vuc",
+                 "metadata.con_hieu_luc", "metadata.source"]
+
+
+class MongoVectorRepository:
+    def __init__(self, db, dimensions: int):
+        self.db, self.dimensions = db, dimensions
+
+    @classmethod
+    def connect(cls, settings: Settings) -> MongoVectorRepository:
+        uri = settings.mongodb_uri
+        if not uri or not uri.get_secret_value():
+            from src.llm.factory import MissingConfig
+
+            raise MissingConfig("Chưa có MONGODB_URI trong file .env.")
+        client = MongoClient(uri.get_secret_value(), serverSelectionTimeoutMS=8000)
+        return cls(client[settings.mongodb_db], settings.embed_dimensions)
+
+    # ---- setup -----------------------------------------------------------------
+
+    def ensure_indexes(self, wait_seconds: int = 0) -> None:
+        """Create collections and indexes. Safe to call many times."""
+        for name in ("documents", "chunks", "manifest", "conversations"):
+            try:
+                self.db.create_collection(name)
+            except CollectionInvalid:
+                pass  # already exists
+        self.db.chunks.create_index([("metadata.so_hieu", 1), ("metadata.path", 1)])
+        self.db.chunks.create_index("metadata.source")
+        existing = {i["name"] for i in self.db.chunks.list_search_indexes()}
+        if VECTOR_INDEX not in existing:
+            fields = [{"type": "vector", "path": "embedding",
+                       "numDimensions": self.dimensions, "similarity": "cosine"}]
+            fields += [{"type": "filter", "path": f} for f in FILTER_FIELDS]
+            self.db.chunks.create_search_index(SearchIndexModel(
+                definition={"fields": fields}, name=VECTOR_INDEX, type="vectorSearch"))
+        deadline = time.monotonic() + wait_seconds
+        while time.monotonic() < deadline:
+            found = list(self.db.chunks.list_search_indexes(VECTOR_INDEX))
+            if found and found[0].get("queryable"):
+                return
+            time.sleep(3)
+
+    # ---- ingest ----------------------------------------------------------------
+
+    def manifest(self, source: str) -> dict[str, Any] | None:
+        return self.db.manifest.find_one({"_id": source})
+
+    def so_hieu_owner(self, so_hieu: str) -> str | None:
+        found = self.db.documents.find_one({"so_hieu": so_hieu}, {"_id": 1},
+                                           sort=[("first_indexed_at", 1)])
+        return found["_id"] if found else None
+
+    def replace_document(self, doc: PreparedDocument, vectors: list[list[float]],
+                         manifest: dict[str, Any]) -> None:
+        """Write the new chunks, then delete leftovers of the old version (no orphans)."""
+        self.db.chunks.bulk_write([
+            ReplaceOne({"_id": c.id}, {"_id": c.id, "text": c.text, "embedding": v,
+                                       "metadata": c.metadata}, upsert=True)
+            for c, v in zip(doc.chunks, vectors, strict=True)
+        ])
+        self.db.chunks.delete_many({"metadata.source": doc.source,
+                                    "_id": {"$nin": [c.id for c in doc.chunks]}})
+        meta = doc.meta
+        self.db.documents.update_one({"_id": doc.source}, {"$set": {
+            "so_hieu": meta.so_hieu, "ten": meta.ten, "loai_van_ban": meta.loai_van_ban,
+            "ngay_ban_hanh": meta.ngay_ban_hanh, "co_quan": meta.co_quan,
+            "linh_vuc": meta.linh_vuc, "con_hieu_luc": meta.con_hieu_luc,
+            "muc_luc": doc.toc, "so_trang": doc.page_count, "so_chunk": len(doc.chunks),
+            "canh_bao": doc.warnings, "suggestions": [],
+            "indexed_at": manifest.get("indexed_at"),
+        }, "$setOnInsert": {"first_indexed_at": manifest.get("indexed_at")}}, upsert=True)
+        # Manifest last: if anything above failed, the next run tries again.
+        self.db.manifest.replace_one({"_id": doc.source}, {"_id": doc.source, **manifest},
+                                     upsert=True)
+
+    def save_suggestions(self, source: str, suggestions: list[dict[str, Any]]) -> None:
+        self.db.documents.update_one({"_id": source}, {"$set": {"suggestions": suggestions}})
+
+    # ---- read ------------------------------------------------------------------
+
+    def search(self, vector: list[float], k: int,
+               filters: dict[str, Any] | None = None) -> list[SearchHit]:
+        stage: dict[str, Any] = {"index": VECTOR_INDEX, "path": "embedding",
+                                 "queryVector": vector, "numCandidates": max(100, k * 20),
+                                 "limit": k}
+        if filters:
+            stage["filter"] = {f"metadata.{key}": value for key, value in filters.items()}
+        rows = self.db.chunks.aggregate([
+            {"$vectorSearch": stage},
+            {"$project": {"text": 1, "metadata": 1, "score": {"$meta": "vectorSearchScore"}}},
+        ])
+        return [SearchHit(Chunk(r["_id"], r["text"], r["metadata"]), r["score"]) for r in rows]
+
+    def get_section(self, so_hieu: str, label: str) -> list[Chunk]:
+        """All chunks of one section, e.g. label "Điều 12"."""
+        rows = self.db.chunks.find({"metadata.so_hieu": so_hieu, "metadata.path": label})
+        return sorted((Chunk(r["_id"], r["text"], r["metadata"]) for r in rows),
+                      key=lambda c: _natural(c.id))
+
+    def list_documents(self) -> list[dict[str, Any]]:
+        return list(self.db.documents.find({}, {"muc_luc": 0}))
+
+    # ---- human review ----------------------------------------------------------
+
+    def groups(self, loai_van_ban: str) -> list[str] | None:
+        found = self.db.group_taxonomy.find_one({"_id": loai_van_ban})
+        return found["groups"] if found else None
+
+    def save_groups(self, loai_van_ban: str, groups: list[str]) -> None:
+        self.db.group_taxonomy.replace_one(
+            {"_id": loai_van_ban}, {"_id": loai_van_ban, "groups": groups}, upsert=True)
+
+    def add_pending_groups(self, loai_van_ban: str, groups: list[str], source: str) -> None:
+        for group in groups:
+            self.db.group_pending.update_one(
+                {"loai_van_ban": loai_van_ban, "group": group},
+                {"$addToSet": {"sources": source}}, upsert=True)
+
+    def log_review(self, entry: dict[str, Any]) -> None:
+        self.db.review_log.insert_one({**entry, "at": datetime.now(UTC).isoformat()})
+
+
+def _natural(text: str) -> list:
+    return [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", text)]
