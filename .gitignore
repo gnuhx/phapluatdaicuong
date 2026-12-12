@@ -1,13 +1,118 @@
+# =============================================================================
+# Trợ lý văn bản pháp luật: Python 3.12 · LangGraph · OpenAI · MongoDB Atlas
+# Streamlit · Tesseract OCR · Docker Compose · AWS (EC2/S3/SSM)
+# =============================================================================
+
+# ---- Secrets (never commit) -------------------------------------------------
 .env
 .env.*
 !.env.example
+*.env
+.streamlit/secrets.toml
+secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+id_rsa*
+id_ed25519*
+credentials.json
+service-account*.json
+.aws/
+*.tfvars
+!*.tfvars.example
+
+# ---- Project data & generated output ---------------------------------------
+# Source documents (PDF/TXT/MD): kept locally and on S3, not in git
 data/
-.cache/
-tessdata/*.traineddata
+# Preview output (chunks.jsonl, dropped.jsonl)
 out/
-.venv/
+# OCR cache and other runtime caches
+.cache/
+# Tesseract language models (~12 MB each): scripts/setup_ocr.sh or Docker image
+tessdata/*.traineddata
+*.jsonl
+!tests/**/*.jsonl
+# Database dumps / local exports
+*.bson
+dump/
+*.archive
+
+# ---- Python -----------------------------------------------------------------
 __pycache__/
+*.py[cod]
+*$py.class
+*.so
+build/
+dist/
+wheels/
 *.egg-info/
+*.egg
+.eggs/
+pip-wheel-metadata/
+.installed.cfg
+
+# Virtual environments (uv / venv / pyenv)
+.venv/
+venv/
+env/
+ENV/
+.python-version
+
+# Tests, lint, type check
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+.pyright/
+.pytype/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.tox/
+.nox/
+.hypothesis/
+
+# Jupyter (experiments)
+.ipynb_checkpoints/
+
+# ---- LangGraph / LangChain --------------------------------------------------
+.langgraph_api/
+*.sqlite
+*.sqlite3
+*.db
+checkpoints/
+
+# ---- Docker -----------------------------------------------------------------
+docker-compose.override.yml
+compose.override.yaml
+*.tar
+
+# ---- Infra (Terraform / CDK, if added later) --------------------------------
+.terraform/
+*.tfstate
+*.tfstate.*
+cdk.out/
+
+# ---- Logs & temp ------------------------------------------------------------
+*.log
+logs/
+tmp/
+*.tmp
+*.bak
+*.swp
+*~
+
+# ---- Editors & OS -----------------------------------------------------------
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+*.code-workspace
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---- Claude Code (personal settings only; CLAUDE.md and .mcp.json are shared) -
 .claude/settings.local.json

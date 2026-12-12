@@ -14,3 +14,20 @@ tasks
 .pytest_cache
 .ruff_cache
 .claude
+# secrets (mirror .gitignore)
+*.env
+.streamlit/secrets.toml
+secrets
+*.pem
+*.key
+.aws
+# dev / editor noise
+.mypy_cache
+.coverage
+htmlcov
+.vscode
+.idea
+*.log
+compose.yaml
+infra
+Dockerfile
