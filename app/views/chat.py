@@ -8,7 +8,7 @@ import uuid
 import streamlit as st
 
 from app import render
-from app.common import ask, get_repo, get_researcher, get_store, options, settings
+from app.common import ask, get_agent, get_repo, get_store, options, settings
 from src.agents.presenter import meta_line, suggestion_tiers
 from src.agents.session import ChatTurn
 from src.llm.factory import MissingConfig
@@ -60,19 +60,25 @@ def run(question: str) -> None:
     store = get_store()
     if st.session_state.thread_id is None:
         st.session_state.thread_id = uuid.uuid4().hex
+    opts = options()
     try:
-        graph = get_researcher(st.session_state.k)
+        graph = get_agent(opts.mode, opts.fusion, opts.k)
     except MissingConfig as exc:
         st.error(f"{exc} Điền theo .env.example rồi chạy lại.")
+        return
+    except Exception as exc:  # e.g. MCP server not reachable
+        st.error(f"Không khởi tạo được agent ({type(exc).__name__}: {exc}). "
+                 + (f"Kiểm tra MCP server ở {settings.mcp_url}." if settings.mcp_url else ""))
         return
     with st.chat_message("user"):
         st.markdown(question)
     with st.chat_message("assistant"):
-        turn = ChatTurn(graph, store, st.session_state.thread_id, question, options())
+        turn = ChatTurn(graph, store, st.session_state.thread_id, question, opts)
         with st.status("Đang suy luận…", expanded=True) as status:
+            draw = render.StepWriter()
             for ev in turn:
                 if ev.type != "answer":
-                    render.step(ev.to_dict())
+                    draw(ev.to_dict())
             meta = turn.message["meta"]
             failed = turn.message["answer"] is None
             status.update(label=f"Quá trình suy luận · {meta_line(meta)}",

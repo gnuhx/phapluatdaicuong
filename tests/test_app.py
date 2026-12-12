@@ -48,17 +48,23 @@ def ui(monkeypatch):
         drafts=[draft(("Người từ đủ 16 tuổi chịu TNHS", [K1]), nhan_dinh=["Nhận định thử"])
                 for _ in range(3)])
 
-    def researcher(k):
+    def agent(mode, fusion, k):
+        from src.agents.multi_agent import build_multi_agent
         from src.agents.single_agent import build_researcher
         from src.tools.langchain_tools import make_tools
 
+        built.append((mode, fusion, k))
         tools = make_tools(DocumentService(repo, FakeEmbedder(), k))
-        return build_researcher(model, tools, repo, common.get_checkpointer())
+        build = build_multi_agent if mode == "multi" else build_researcher
+        return build(model, tools, repo, common.get_checkpointer())
+
+    built = []
+    repo.built = built  # graphs the app asked for: (mode, fusion, k)
 
     monkeypatch.setattr(common, "settings", Settings(_env_file=None))
     monkeypatch.setattr(common, "get_repo", lambda: repo)
     monkeypatch.setattr(common, "get_store", lambda: store)
-    monkeypatch.setattr(common, "get_researcher", researcher)
+    monkeypatch.setattr(common, "get_agent", agent)
     monkeypatch.setattr(common, "get_service", lambda: DocumentService(repo, FakeEmbedder()))
     st.cache_data.clear()
     return repo, store, model
@@ -172,3 +178,33 @@ def test_pending_groups_can_be_approved_or_rejected(ui):
     assert repo.pending == []
     assert [r["approved"] for r in repo.reviews] == [True, False]
     assert not any("Nhóm mới cần duyệt" in e.label for e in at.expander)  # queue empty
+
+
+def test_multi_agent_mode_shows_three_boxes_and_handoff_json(ui):
+    from src.agents.contracts import Finding, ResearchNotes
+
+    repo, store, model = ui
+    model.drafts = [ResearchNotes(findings=[Finding(noi_dung="Từ đủ 16 tuổi", can_cu=[K1])],
+                                  gaps=[]),
+                    draft(("Người từ đủ 16 tuổi chịu TNHS", [K1]))]
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.sidebar.radio[0].set_value("multi").run()
+    at.chat_input[0].set_value("Bao nhiêu tuổi?").run()
+    assert not at.exception
+    assert repo.built[-1] == ("multi", False, 5)
+    page = texts(at)
+    for title in ("🔎 Researcher", "📋 Bàn giao (ResearchNotes)", "✍️ Writer"):
+        assert title in page
+    assert at.json  # the handoff JSON
+    (conv,) = store.rows.values()
+    assert conv["messages"][1]["meta"]["mode"] == "multi"
+
+
+def test_fusion_toggle_and_top_k_reach_the_agent(ui):
+    repo, _, _ = ui
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.sidebar.toggle[0].set_value(True).run()
+    at.sidebar.slider[0].set_value(8).run()
+    at.chat_input[0].set_value("Câu?").run()
+    assert not at.exception
+    assert repo.built[-1] == ("single", True, 8)

@@ -55,7 +55,7 @@ def stream_events(graph, question: str, config: dict | None = None,
 
 
 def _events(node: str, out: dict[str, Any], ms: int) -> Iterator[AgentEvent]:
-    if node == "agent":
+    if node in ("agent", "researcher"):
         msg: AIMessage = out["messages"][-1]
         tokens = (msg.usage_metadata or {}).get("total_tokens", 0)
         text = _text(msg.content)
@@ -74,6 +74,18 @@ def _events(node: str, out: dict[str, Any], ms: int) -> Iterator[AgentEvent]:
                 summary, data = _summarize(msg)
                 yield AgentEvent("tool_result", node, summary,
                                  data={"name": msg.name, **data}, ms=ms)
+    elif node == "notes":
+        notes = out.get("notes") or {}
+        usage = out.get("usage") or {}
+        yield AgentEvent("handoff", node, f"Researcher bàn giao cho Writer: "
+                                          f"{len(notes.get('findings', []))} phát hiện, "
+                                          f"{len(notes.get('gaps', []))} chỗ thiếu nguồn.",
+                         data=notes, tokens=usage.get("total_tokens", 0), ms=ms)
+    elif node == "writer":
+        usage = out.get("usage") or {}
+        yield AgentEvent("thought", node, "Writer viết câu trả lời 3 phần chỉ từ ghi chú bàn "
+                                          "giao (không có tool).",
+                         tokens=usage.get("total_tokens", 0), ms=ms)
     elif node == "answer":
         usage = out.get("usage") or {}
         yield AgentEvent("thought", node, "Viết câu trả lời 3 phần (theo văn bản / nhận định / "
@@ -111,6 +123,11 @@ def _summarize(msg: ToolMessage) -> tuple[str, dict[str, Any]]:
         return str(msg.content)[:200], {}
     if isinstance(value, dict) and "loi" in value:
         return f"Lỗi: {value['loi']}", {"error": value["loi"]}
+    if isinstance(value, dict) and "ket_qua" in value:  # Fusion RAG
+        hits, variants = value["ket_qua"], value.get("bien_the", [])
+        top = ", ".join(v["id"] for v in hits[:3])
+        return (f"Fusion RAG: {len(variants)} biến thể · {len(hits)} đoạn sau RRF, cao nhất: "
+                f"{top}"), {"ids": [v["id"] for v in hits], "variants": variants, "hits": hits}
     if isinstance(value, list) and value and "score" in value[0]:
         top = ", ".join(f"{v['id']} ({v['score']})" for v in value[:3])
         return f"{len(value)} đoạn, cao nhất: {top}", {"ids": [v["id"] for v in value],

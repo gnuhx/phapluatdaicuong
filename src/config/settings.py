@@ -22,6 +22,13 @@ class Settings(BaseSettings):
     embed_dimensions: int = 1536  # must match embed_model; changing it means re-indexing
 
     top_k: int = 5
+    fusion_variants: int = 4  # Fusion RAG: rewritten queries per search (plus the original)
+    # MCP: set MCP_URL (e.g. http://mcp:8000/mcp) and the agent gets its tools from the MCP
+    # server instead of calling MongoDB directly. FUSION_RAG is the server's own default.
+    mcp_url: str | None = None
+    mcp_host: str = "0.0.0.0"
+    mcp_port: int = 8000
+    fusion_rag: bool = False
     chunk_size: int = 800  # fallback splitter (documents without "Điều")
     chunk_overlap: int = 150
     max_chars: int = 2000  # hard limit for every chunk

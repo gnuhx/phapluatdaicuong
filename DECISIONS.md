@@ -95,3 +95,22 @@ Mỗi mục: quyết định gì, vì sao, đã cân nhắc phương án nào. �
 - **Đánh đổi:** trong cùng một phiên, câu hỏi nối tiếp gửi lại cả kết quả tool của các lượt trước (tốn token hơn); sau khi khởi động lại thì chỉ còn câu hỏi + tóm tắt.
 - **Điền sẵn câu hỏi:** `st.chat_input` không điền giá trị từ code được, nên câu gợi ý từ trang Tài liệu hiện trong ô soạn sẵn (`st.text_area` + Gửi/Huỷ) phía trên ô chat. Câu gợi ý trong khung chat thì bấm là gửi luôn, đúng như card yêu cầu.
 - **Fusion / Multi-agent:** đã có nút trên sidebar nhưng Sprint 4 mới nối vào; tạm thời luôn chạy Single agent, top-k chạy thật.
+
+## D-021 · Fusion RAG nằm trong `search_documents`, gộp bằng RRF (k = 60)
+- **Quyết định:** bật Fusion thì mỗi lần search: LLM viết lại câu hỏi thành 4 câu dùng từ pháp lý (`FUSION_VARIANTS`), embed cả 5 câu trong **một** lần gọi API, tìm song song (`asyncio.gather` + `to_thread`, vì pymongo là sync), gộp bằng Reciprocal Rank Fusion: điểm = Σ 1/(60 + hạng). Kết quả trả về kèm `bien_the` để UI hiện các câu viết lại.
+- **Vì sao:** đây là workflow cố định, không phải agent: agent vẫn chỉ thấy 1 tool. RRF chỉ dùng thứ hạng nên không cần chuẩn hoá điểm giữa các câu; đoạn được nhiều câu cùng tìm ra sẽ lên đầu. 60 là hằng số trong bài báo gốc (Cormack và cộng sự, 2009).
+- **Đánh đổi:** mỗi lần search tốn thêm 1 lần gọi LLM (vài trăm token) và khoảng 1 giây. Viết lại lỗi thì quay về tìm bằng câu gốc. Câu hỏi có "Điều N" vẫn được tra thẳng như cũ (D-019).
+- **Đo thật** ("Bị bắt OT quá nhiều thì sao?"): bật hay tắt đều ra Điều 107 đứng đầu, token gần như bằng nhau. Lý do: agent đã tự viết câu tìm bằng từ pháp lý trước khi gọi tool, nên Fusion có ích nhất khi câu tìm còn là văn nói, hoặc khi tool được gọi thẳng (MCP, script). Khi vấn đáp, nói rõ: đây là bổ trợ cho độ phủ, không phải phép màu.
+- **Sửa kèm:** tool `search_documents` trước đây khai báo `k = 5` nên luôn ghi đè top-k người dùng chọn; nay `k` để trống thì lấy theo slider.
+
+## D-022 · MCP server: dùng lại 4 tool LangChain, agent chỉ được đọc
+- **Quyết định:** `mcp_server/server.py` (FastMCP, streamable HTTP, cổng 8000) đăng ký 4 tool bằng `to_fastmcp(make_tools(service))` của langchain-mcp-adapters, nên docstring tiếng Việt chỉ có một nguồn. Thêm `ingest_file` (chỉ nhận tên file trong thư mục dữ liệu, bỏ mọi đường dẫn). Phía agent, `MultiServerMCPClient` hỏi server có những tool nào lúc khởi động (`MCP_URL`).
+- **Agent chỉ đọc:** client lọc bỏ `ingest_file`, agent trả lời chỉ có 4 tool tra cứu. Tài liệu có thể chứa câu prompt injection; agent không có tool ghi thì không thể bị lừa ghi vào kho.
+- **Sync wrapper:** tool MCP chỉ có bản async và trả về content block; graph chạy sync (Streamlit) và verify đọc kết quả tool dạng JSON, nên mỗi tool được bọc lại: chạy trên một event loop nền, nối text block thành chuỗi.
+- **Chưa làm hết:** card yêu cầu "chỉ MCP server được đọc/ghi MongoDB". Hiện ở chế độ MCP, tool của agent đi qua MCP, nhưng app vẫn đọc MongoDB cho lịch sử chat, mục lục, inspector và bước verify (kiểm id có trong DB). Muốn tách hẳn thì phải đưa thêm các thao tác đó thành tool MCP: để người dùng quyết.
+- **Fusion ở chế độ MCP:** do server quyết định (`FUSION_RAG`), toggle trên UI bị khoá.
+
+## D-023 · Multi-agent: graph là người quản lý, Writer chỉ thấy ResearchNotes
+- **Quyết định:** `researcher ⇄ tools → notes → writer → verify`, không có LLM supervisor. Researcher là ReAct có tool; node `notes` tổng hợp thành `ResearchNotes {findings[{noi_dung, can_cu}], gaps[]}`; đây là bàn giao (event `handoff`, UI hiện JSON). Writer không có tool, chỉ nhận câu hỏi + ResearchNotes, không thấy kết quả tool thô. Verify như D-016; sai thì trả Writer viết lại 1 lần.
+- **Vì sao:** tách "tìm" và "viết" giúp kiểm được Writer có bịa không (chỉ được dùng id trong notes), và giao diện chia rõ 3 khung. Đổi lại tốn thêm 1 lần gọi LLM so với single agent (notes + writer thay cho answer).
+- **Checkpoint riêng theo chế độ:** state hai graph khác nhau, nên chế độ multi dùng `thread_id:multi`; đổi chế độ giữa chừng thì nạp lại lịch sử từ `conversations` (D-020).

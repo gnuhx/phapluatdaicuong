@@ -1,6 +1,6 @@
 # S3-02 · Streamlit: chat + st.status hiện từng bước agent
 
-**Status:** InProgress: phần single agent xong; khung riêng cho multi-agent chờ Sprint 4  
+**Status:** Review: code xong, đã test, chờ người dùng review trước khi commit  
 **Trello:** https://trello.com/c/3KPSFx40
 
 ## Requirement
@@ -12,7 +12,7 @@
 - [x] `st.chat_input` + `st.chat_message`
 - [x] Đọc event từ `stream_events()` (`graph.stream`, D-018), mỗi bước ghi vào `st.status` ngay khi tới
 - [x] Hiện Thought, tên tool + input, output (`st.json` thu gọn cho dữ liệu dài)
-- [ ] Multi-agent: 3 khung riêng 🔎 Researcher / 📋 Bàn giao / ✍️ Writer (cần multi-agent ở Sprint 4; event `handoff` đã có chỗ hiển thị)
+- [x] Multi-agent: 3 khung riêng 🔎 Researcher / 📋 Bàn giao (JSON ResearchNotes) / ✍️ Writer (làm cùng S4-03, `render.StepWriter`)
 - [x] Bộ đếm: số lần gọi LLM, gọi tool, token, thời gian (dưới mỗi câu trả lời + token cả phiên ở sidebar)
 
 ## Cách kiểm tra

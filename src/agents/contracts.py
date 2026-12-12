@@ -27,6 +27,19 @@ class AnswerDraft(BaseModel):
     cau_hoi_goi_y: list[str] = Field(description="2-3 câu hỏi tiếp theo người dùng có thể hỏi")
 
 
+class Finding(BaseModel):
+    noi_dung: str = Field(description="Một phát hiện từ tài liệu, đủ ý và số liệu")
+    can_cu: list[str] = Field(description="id của các đoạn làm căn cứ, chép đúng trường `id` "
+                                          "trong kết quả tool")
+
+
+class ResearchNotes(BaseModel):
+    """Handoff from Researcher to Writer: the only thing the Writer sees."""
+
+    findings: list[Finding] = Field(description="Những gì tài liệu nói, mỗi ý có căn cứ")
+    gaps: list[str] = Field(description="Những gì câu hỏi cần mà tài liệu trong kho không có")
+
+
 class Citation(BaseModel):
     id: str
     van_ban: str | None = None

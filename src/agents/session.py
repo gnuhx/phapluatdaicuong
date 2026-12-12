@@ -15,12 +15,12 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from src.agents.events import AgentEvent, stream_events
 from src.core.interfaces import ConversationStore
 
-LLM_NODES = {"agent", "answer", "writer"}  # nodes whose "thought" event is one model call
+LLM_NODES = {"agent", "researcher", "answer", "writer"}  # a "thought" here = one model call
 
 
 @dataclass
 class TurnOptions:
-    mode: str = "single"  # single | multi (multi-agent comes in Sprint 4)
+    mode: str = "single"  # single | multi (Researcher -> Writer)
     fusion: bool = False
     k: int = 5
 
@@ -39,7 +39,8 @@ def history_from(conversation: dict[str, Any] | None) -> list[BaseMessage]:
 def run_stats(steps: list[dict[str, Any]]) -> dict[str, Any]:
     """Counters shown under each answer: model calls, tool calls, tokens, seconds."""
     return {
-        "llm": sum(1 for s in steps if s["type"] == "thought" and s["node"] in LLM_NODES),
+        "llm": sum(1 for s in steps if (s["type"] == "thought" and s["node"] in LLM_NODES)
+                   or s["type"] == "handoff"),  # the handoff is the note-taking model call
         "tool": sum(1 for s in steps if s["type"] == "tool_call"),
         "tok": sum(s.get("tokens", 0) for s in steps),
         "secs": round(sum(s.get("ms", 0) for s in steps) / 1000, 1),
@@ -60,7 +61,10 @@ class ChatTurn:
         if conversation is None:
             self.store.create(self.thread_id, self.question)
         self.store.append(self.thread_id, {"role": "user", "text": self.question})
-        config = {"configurable": {"thread_id": self.thread_id}}
+        # The two graphs have different state, so each mode keeps its own checkpoint; switching
+        # mode mid-conversation re-seeds the other one from the saved history.
+        key = self.thread_id if self.options.mode == "single" else f"{self.thread_id}:multi"
+        config = {"configurable": {"thread_id": key}}
         history = None if self._has_state(config) else history_from(conversation)
 
         steps, answer = [], None

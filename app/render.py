@@ -8,7 +8,7 @@ from typing import Any
 import streamlit as st
 
 from app.common import ask, chunks_by_id
-from src.agents.presenter import STEP_ICONS, cite_label, meta_line
+from src.agents.presenter import PHASES, STEP_ICONS, cite_label, meta_line, phase_of
 from src.tools.document_service import strip_breadcrumb
 
 LONG_JSON = 400  # tool output longer than this goes into a collapsed st.json
@@ -29,17 +29,40 @@ def step(ev: dict[str, Any]) -> None:
         st.markdown(f"{icon} **Action** · `{ev['content']}`")
     elif kind == "tool_result":
         st.markdown(f"{icon} **Observation** · {ev['content']}{suffix}")
-        payload = {k: v for k, v in data.items() if k not in ("name", "ids")}
+        if data.get("variants"):
+            lines = "\n".join(f"- {v}" for v in data["variants"])
+            st.markdown(f"🔀 **Biến thể (Fusion RAG)**\n{lines}")
+        payload = {k: v for k, v in data.items() if k not in ("name", "ids", "variants")}
         if payload and len(json.dumps(payload, ensure_ascii=False)) > LONG_JSON:
             st.json(payload, expanded=False)
     elif kind == "verify":
         st.markdown(f"{icon} **Verify** · {ev['content']}{suffix}")
     elif kind == "handoff":
-        st.markdown(f"{icon} **Bàn giao** · {ev['content']}")
+        st.markdown(f"{icon} {ev['content']}{suffix}")
         if data:
-            st.json(data, expanded=False)
+            st.json(data, expanded=True)
     elif kind == "error":
         st.error(ev["content"])
+
+
+class StepWriter:
+    """Draws steps in order. Multi-agent runs get one bordered box per agent:
+    🔎 Researcher, 📋 Bàn giao (the ResearchNotes JSON), ✍️ Writer."""
+
+    def __init__(self):
+        self.phase: str | None = None
+        self.box = None
+
+    def __call__(self, ev: dict[str, Any]) -> None:
+        phase = phase_of(ev)
+        if phase and phase != self.phase:
+            self.phase, self.box = phase, st.container(border=True)
+            self.box.markdown(f"**{PHASES[phase]}**")
+        if self.box is None:
+            step(ev)
+        else:
+            with self.box:
+                step(ev)
 
 
 def steps_box(steps: list[dict[str, Any]], meta: dict[str, Any] | None) -> None:
@@ -47,9 +70,10 @@ def steps_box(steps: list[dict[str, Any]], meta: dict[str, Any] | None) -> None:
     failed = any(s["type"] == "error" for s in steps)
     label = "Quá trình suy luận" + (f" · {meta_line(meta)}" if meta else "")
     with st.status(label, state="error" if failed else "complete", expanded=False):
+        draw = StepWriter()
         for s in steps:
             if s["type"] != "answer":
-                step(s)
+                draw(s)
 
 
 # ---- answer --------------------------------------------------------------------------

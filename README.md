@@ -6,7 +6,8 @@ Document-aware AI Agent: RAG + LangGraph + MongoDB Atlas + Streamlit.
 
 ```bash
 cp .env.example .env                          # điền OPENAI_API_KEY và MONGODB_URI (Mongo ở xa)
-docker compose up -d --build                  # app: http://localhost:8501
+docker compose up -d --build                  # app: http://localhost:8501 · MCP: http://localhost:8000/mcp
+APP_MCP_URL=http://mcp:8000/mcp docker compose up -d   # app lấy tool qua MCP server (Bonus B)
 docker compose run --rm ingest --preview      # xem chunk, không tốn tiền
 docker compose run --rm ingest                # nạp thật (--auto), cần OPENAI_API_KEY
 docker compose run --rm test                  # ruff + pytest trong container
@@ -37,6 +38,8 @@ cp .env.example .env             # rồi điền OPENAI_API_KEY và MONGODB_URI
 .venv/bin/python scripts/ingest.py --preview     # xem chunk, không cần khoá, không tốn tiền
 .venv/bin/python scripts/ingest.py --auto        # nạp thật vào MongoDB, không hỏi
 .venv/bin/streamlit run app/streamlit_app.py     # giao diện: Chat · Tài liệu · Chunk inspector
+.venv/bin/python -m mcp_server.server            # MCP server (Bonus B), cổng 8000
+.venv/bin/python scripts/ask.py --mode multi --fusion "Bị bắt OT quá nhiều thì sao?"
 .venv/bin/python scripts/ask.py "câu hỏi"        # hỏi agent, xem từng bước Thought/Action/Observation
 .venv/bin/python scripts/run_queries.py --dry-run   # bộ câu hỏi thử: liệt kê + ước tính chi phí
 .venv/bin/pytest -q && .venv/bin/ruff check .    # kiểm tra

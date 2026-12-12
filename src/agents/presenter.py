@@ -8,8 +8,21 @@ from typing import Any
 TIERS = {"tra_cuu": "Tra cứu", "giai_thich": "Giải thích", "phan_tich": "Phân tích"}
 STEP_ICONS = {"thought": "💭", "tool_call": "🔧", "tool_result": "📄", "verify": "✅",
               "handoff": "📋", "answer": "💬", "error": "❌"}
+PHASES = {"researcher": "🔎 Researcher", "handoff": "📋 Bàn giao (ResearchNotes)",
+          "writer": "✍️ Writer"}
 _ANCHORS = ("Điều", "Phụ lục", "Mục")
 _LOWER = ("Khoản", "Điểm")
+
+
+def phase_of(step: dict[str, Any]) -> str | None:
+    """The agent box a step opens: researcher / handoff / writer (multi-agent nodes only).
+
+    Tool results and verify return None: they stay in the box that is already open. Single
+    agent runs have none of these nodes, so they get no boxes at all.
+    """
+    if step["type"] == "handoff":
+        return "handoff"
+    return step["node"] if step["node"] in ("researcher", "writer") else None
 
 
 def short_position(vi_tri: str) -> str:

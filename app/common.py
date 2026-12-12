@@ -46,10 +46,12 @@ def get_checkpointer() -> InMemorySaver:
 
 
 @st.cache_resource
-def get_researcher(k: int):
-    from src.agents.single_agent import build_default_researcher
+def get_agent(mode: str, fusion: bool, k: int):
+    """One compiled graph per (mode, fusion, top-k); all share the checkpointer."""
+    from src.agents.wiring import build_agent
 
-    return build_default_researcher(settings, get_checkpointer(), repo=get_repo(), k=k)
+    return build_agent(settings, mode, fusion=fusion, k=k, repo=get_repo(),
+                       checkpointer=get_checkpointer())
 
 
 @st.cache_resource
@@ -91,7 +93,7 @@ def init_state() -> None:
 
 def options() -> TurnOptions:
     s = st.session_state
-    return TurnOptions(mode="single", fusion=False, k=s.k)  # Sprint 4 enables the other two
+    return TurnOptions(mode=s.mode, fusion=s.fusion, k=s.k)
 
 
 def ask(question: str) -> None:
@@ -134,12 +136,14 @@ def sidebar() -> None:
                        help=d.get("ten"))
 
         st.markdown("**Cài đặt agent**")
-        st.toggle("Fusion RAG (multi-query + RRF)", key="fusion", disabled=True,
-                  help="Làm ở Sprint 4 (Bonus A).")
+        st.toggle("Fusion RAG (multi-query + RRF)", key="fusion", disabled=bool(settings.mcp_url),
+                  help="Mỗi lần search, LLM viết lại câu hỏi thành vài câu dùng từ pháp lý, "
+                       "tìm song song rồi gộp bằng RRF. Tốn thêm 1 lần gọi LLM mỗi lần search.")
         st.radio("Chế độ", list(MODES), key="mode", format_func=MODES.get)
-        if st.session_state.mode == "multi":
-            st.caption("Multi-agent làm ở Sprint 4 (Bonus C). Tạm thời vẫn chạy Single agent.")
         st.slider("Số chunk mỗi lần search (top-k)", 1, 10, key="k")
+        if settings.mcp_url:
+            st.caption(f"🔌 Tool lấy từ MCP server ({settings.mcp_url}); Fusion do server quyết "
+                       "định (FUSION_RAG).")
 
         if st.session_state.thread_id and store:
             if st.button("🗑 Xoá cuộc chat đang mở", width="stretch"):

@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
-# One image for the Streamlit app and the ingest job. Target "dev" adds pytest + ruff.
+# One image for the Streamlit app, the MCP server and the ingest job.
+# Target "dev" adds pytest + ruff.
 FROM python:3.12-slim AS base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -30,6 +31,7 @@ RUN mkdir -p src && touch src/__init__.py \
 
 COPY src ./src
 COPY app ./app
+COPY mcp_server ./mcp_server
 COPY scripts ./scripts
 COPY .streamlit ./.streamlit
 

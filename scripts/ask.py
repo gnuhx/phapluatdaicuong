@@ -2,6 +2,7 @@
 
   python scripts/ask.py "Phép năm của công ty có cao hơn luật không?"
   python scripts/ask.py --json "..."     one JSON event per line (for scripts)
+  python scripts/ask.py --mode multi --fusion "Bị bắt OT quá nhiều thì sao?"
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src.agents.events import print_events, stream_events  # noqa: E402
-from src.agents.single_agent import build_default_researcher  # noqa: E402
+from src.agents.wiring import build_agent  # noqa: E402
 from src.config.settings import get_settings  # noqa: E402
 from src.llm.factory import MissingConfig  # noqa: E402
 
@@ -26,10 +27,13 @@ def main() -> int:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("question")
     parser.add_argument("--json", action="store_true", help="in event dạng JSON")
+    parser.add_argument("--mode", choices=["single", "multi"], default="single",
+                        help="single = 1 agent ReAct; multi = Researcher -> Writer")
+    parser.add_argument("--fusion", action="store_true", help="bật Fusion RAG (multi-query + RRF)")
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
     try:
-        graph = build_default_researcher(get_settings())
+        graph = build_agent(get_settings(), args.mode, fusion=args.fusion)
     except MissingConfig as exc:
         print(f"{exc} Xem .env.example.")
         return 1
