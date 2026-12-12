@@ -17,7 +17,7 @@ Status: `Todo`, `InProgress`, `Blocked` (chờ người dùng), `Review` (xong c
 | S1-02 | Done | [Nhận diện loại văn bản + chunker phân cấp](Done_Ingestion_Chunker_S1-02_NhanDienVaChunkerPhanCap.md) |
 | S1-03 | Done | [Làm sạch theo loại văn bản](Done_Ingestion_Cleaner_S1-03_MucLucChuThichPhuLucSuaDoi.md) |
 | S1-04 | Done | [Chunk bảng phụ lục](Done_Ingestion_TableChunk_S1-04_ChunkBangPhuLuc.md) |
-| S1-05 | Review | [Embed theo batch](Review_Ingestion_Embedding_S1-05_EmbedTheoBatchOpenAi.md) |
+| S1-05 | Done | [Embed theo batch](Done_Ingestion_Embedding_S1-05_EmbedTheoBatchOpenAi.md) |
 | S1-06 | Done | [Lưu MongoDB + Vector Search index](Done_Database_VectorStore_S1-06_LuuMongoVaVectorIndex.md) |
 | S1-07 | Review | [Ingest incremental](Review_Ingestion_Incremental_S1-07_HashVaManifest.md) |
 | S1-08 | Review | [Sinh câu gợi ý lúc ingest](Review_Ingestion_Suggestions_S1-08_SinhCauGoiY.md) |

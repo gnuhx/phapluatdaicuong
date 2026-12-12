@@ -58,3 +58,8 @@ Mỗi mục: quyết định gì, vì sao, đã cân nhắc phương án nào. �
 - **Vì sao:** stack đã chốt dùng MongoDB Atlas; một database dùng chung cho máy dev và EC2 thì không phải nạp dữ liệu hai lần. (Đã thử `mongodb-atlas-local` trong compose, sau đó bỏ theo yêu cầu.)
 - **Khoá:** đọc từ `.env` qua `env_file` lúc chạy, không đưa vào image (`.dockerignore` loại `.env`).
 - **Dữ liệu:** `data/`, `.cache/` (cache OCR) và `out/` được mount từ máy host; container chạy bằng UID 1000 nên file tạo ra vẫn thuộc user trên máy.
+
+## D-013 · Chat model: `gpt-5.4-mini` thay `gpt-5-mini`
+- **Quyết định:** mặc định `CHAT_MODEL=gpt-5.4-mini`.
+- **Vì sao:** ngày 2026-12-12 OpenAI trả 404 "deprecated" cho `gpt-5-mini` (lệnh liệt kê model vẫn còn tên này, nhưng gọi thì lỗi). `gpt-5.4-mini` là bản mini mới nhất, có giá trên trang chính thức: $0,75 / 1 triệu token vào, $4,50 ra. Nạp đủ bộ 6 file tốn khoảng $0,016 tiền chat.
+- **Đổi model:** chỉ sửa `CHAT_MODEL` trong `.env`.

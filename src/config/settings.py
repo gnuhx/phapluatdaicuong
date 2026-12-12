@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     mongodb_uri: SecretStr | None = None
     mongodb_db: str = "phapluat"
 
-    chat_model: str = "gpt-5-mini"
+    chat_model: str = "gpt-5.4-mini"
     embed_model: str = "text-embedding-3-small"
     embed_dimensions: int = 1536  # must match embed_model; changing it means re-indexing
 

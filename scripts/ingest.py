@@ -115,6 +115,10 @@ def main() -> int:
               f"{state.get('tokens', 0)} token embed")
         for w in state.get("warnings", []):
             print(f"  ! {w}")
+    from src.llm.usage import usage
+
+    print(f"Chat {settings.chat_model}: {usage.requests} lần gọi | "
+          f"{usage.input_tokens} token vào | {usage.output_tokens} token ra")
     return 0
 
 
