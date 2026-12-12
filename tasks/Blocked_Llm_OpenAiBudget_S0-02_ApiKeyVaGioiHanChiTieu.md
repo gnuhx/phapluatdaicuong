@@ -22,4 +22,4 @@
 
 ## Ghi chú
 
-Model mặc định `gpt-5-mini` và `text-embedding-3-small` là lựa chọn tạm, chưa đối chiếu trang pricing.
+Model mặc định: `gpt-5.4-mini` (chat, $0,75 / $4,50 cho 1 triệu token) và `text-embedding-3-small` ($0,02 cho 1 triệu token), đã đối chiếu trang pricing ngày 2026-12-12. `gpt-5-mini` đã bị OpenAI ngừng (D-013).
