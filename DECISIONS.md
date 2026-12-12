@@ -53,9 +53,8 @@ Mỗi mục: quyết định gì, vì sao, đã cân nhắc phương án nào. �
 - **Quyết định:** Python 3.12 + uv.
 - **Vì sao:** Python 3.11 (pyenv) trên máy dev thiếu `_ctypes`, pandas/Streamlit không chạy được.
 
-## D-012 · Chạy toàn bộ bằng Docker Compose, MongoDB local là image Atlas
-- **Quyết định:** `compose.yaml` (gốc repo) gọi `infra/docker-compose.yml`, gồm `app` (Streamlit), `mongodb` (`mongodb/mongodb-atlas-local:8.0`) và hai job `ingest`, `test` (profile `tools`). Một image cho cả app và ingest, file `vie.traineddata` có sẵn trong image.
-- **Vì sao dùng atlas-local:** đây là image chính thức của MongoDB, có đủ `$vectorSearch` và API tạo search index như cluster trên cloud, nên code không phải sửa gì. Chưa có tài khoản Atlas vẫn chạy được toàn hệ thống. Đây vẫn là MongoDB Atlas, không đổi stack.
-- **Chuyển sang cluster cloud:** ghi `MONGODB_URI=mongodb+srv://...` vào `.env`. Biến này được ưu tiên hơn giá trị mặc định `mongodb://mongodb:27017`.
+## D-012 · Chạy bằng Docker Compose, MongoDB ở xa (Atlas)
+- **Quyết định:** `compose.yaml` (gốc repo) gọi `infra/docker-compose.yml`, gồm `app` (Streamlit) và hai job `ingest`, `test` (profile `tools`). Một image cho cả app và ingest, file `vie.traineddata` có sẵn trong image. **Không chạy MongoDB trong Docker:** app kết nối Mongo ở xa bằng `MONGODB_URI` trong `.env`.
+- **Vì sao:** stack đã chốt dùng MongoDB Atlas; một database dùng chung cho máy dev và EC2 thì không phải nạp dữ liệu hai lần. (Đã thử `mongodb-atlas-local` trong compose, sau đó bỏ theo yêu cầu.)
 - **Khoá:** đọc từ `.env` qua `env_file` lúc chạy, không đưa vào image (`.dockerignore` loại `.env`).
-- **Dữ liệu:** `data/`, `.cache/` (cache OCR) và `out/` được mount từ máy host; container chạy bằng UID 1000 nên file tạo ra vẫn thuộc user trên máy. Dữ liệu Mongo nằm trong volume `mongo-data`.
+- **Dữ liệu:** `data/`, `.cache/` (cache OCR) và `out/` được mount từ máy host; container chạy bằng UID 1000 nên file tạo ra vẫn thuộc user trên máy.

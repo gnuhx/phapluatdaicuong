@@ -1,5 +1,6 @@
 # Local / EC2 stack. Run from the repo root:  docker compose up -d --build
 # Secrets come from ../.env (never baked into the image).
+# MongoDB is remote (Atlas): set MONGODB_URI in .env. No database container here.
 
 x-app: &app
   build:
@@ -9,9 +10,6 @@ x-app: &app
   env_file:
     - path: ../.env
       required: false
-  environment:
-    # Default: local Atlas container below. Put an Atlas URI in .env to use the cloud cluster.
-    MONGODB_URI: ${MONGODB_URI:-mongodb://mongodb:27017/?directConnection=true}
   user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
   volumes:
     - ../data:/app/data
@@ -19,30 +17,10 @@ x-app: &app
     - ../out:/app/out
 
 services:
-  mongodb:
-    # Official Atlas image: same $vectorSearch + search index API as the cloud cluster.
-    image: mongodb/mongodb-atlas-local:8.0
-    hostname: mongodb
-    ports:
-      - "127.0.0.1:27017:27017"
-    volumes:
-      - mongo-data:/data/db
-      - mongo-config:/data/configdb
-    healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ping:1}).ok"]
-      interval: 10s
-      timeout: 5s
-      retries: 30
-      start_period: 30s
-    restart: unless-stopped
-
   app:
     <<: *app
     ports:
       - "8501:8501"
-    depends_on:
-      mongodb:
-        condition: service_healthy
     restart: unless-stopped
 
   # One-off jobs:  docker compose run --rm ingest [--preview|--force|file...]
@@ -50,9 +28,6 @@ services:
     <<: *app
     entrypoint: ["python", "scripts/ingest.py"]
     command: ["--auto"]
-    depends_on:
-      mongodb:
-        condition: service_healthy
     profiles: ["tools"]
 
   # docker compose run --rm test
@@ -69,6 +44,3 @@ services:
     command: ["ruff check --no-cache . && pytest -q -p no:cacheprovider"]
     profiles: ["tools"]
 
-volumes:
-  mongo-data:
-  mongo-config:
