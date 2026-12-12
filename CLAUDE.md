@@ -49,10 +49,12 @@ Phụ thuộc chỉ đi một chiều: app → agents → tools → retrieval �
 8. Việc cần tài khoản, tiền, hay thao tác trên AWS/Atlas console: **dừng lại, liệt kê cho người dùng tự làm.**
 
 ## Quy trình mỗi card Trello
-1. Chuyển card sang "🔨 Đang làm"
-2. Làm theo checklist trong mô tả card và các luật ở trên
-3. Viết test, chạy pytest + ruff
-4. Sửa mô tả card: đổi `- [ ]` thành `- [x]` cho mục đã xong; comment lên card: file đã đổi + cách chạy thử
-5. Commit, chuyển card sang "✅ Xong"
-6. Hết sprint: DỪNG, tóm tắt và chờ người dùng review
+Card luôn nằm yên trong list sprint của nó. KHÔNG chuyển card sang "🔨 Đang làm" hay "✅ Xong".
+1. Làm theo checklist trong mô tả card và các luật ở trên
+2. Viết test, chạy pytest + ruff
+3. Sửa mô tả card: đổi `- [ ]` thành `- [x]` cho mục đã xong
+4. Xong card (code chạy, test pass) → `trelloWriteCard` action `mark_done`, rồi comment ngắn: đã làm gì, file nào, lệnh test
+5. Card làm dở hoặc bị chặn (thiếu key, thiếu DB...) → KHÔNG mark_done; comment lý do bị chặn rồi qua card khác
+6. Commit chỉ sau khi người dùng review (`feat(sprintN): <tên card>`)
+7. Hết sprint: không chuyển card nào; DỪNG, tóm tắt và chờ người dùng review
 - docs/design/heatmap-tac-dong.html: chuẩn heatmap + schema impacts (dữ liệu trong file là minh hoạ, KHÔNG dùng làm dữ liệu thật)
