@@ -1,0 +1,86 @@
+"""One chat turn: run the agent, stream its events, persist question + answer + steps.
+
+UI-agnostic: Streamlit iterates a ChatTurn and draws each event as it arrives; React (Phase 2)
+can do the same behind an SSE endpoint.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import Any
+
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+
+from src.agents.events import AgentEvent, stream_events
+from src.core.interfaces import ConversationStore
+
+LLM_NODES = {"agent", "answer", "writer"}  # nodes whose "thought" event is one model call
+
+
+@dataclass
+class TurnOptions:
+    mode: str = "single"  # single | multi (multi-agent comes in Sprint 4)
+    fusion: bool = False
+    k: int = 5
+
+
+def history_from(conversation: dict[str, Any] | None) -> list[BaseMessage]:
+    """Earlier turns as messages: each question and the short answer it got."""
+    out: list[BaseMessage] = []
+    for m in (conversation or {}).get("messages", []):
+        if m.get("role") == "user":
+            out.append(HumanMessage(m["text"]))
+        elif m.get("role") == "assistant" and m.get("answer"):
+            out.append(AIMessage(m["answer"].get("tom_tat", "")))
+    return out
+
+
+def run_stats(steps: list[dict[str, Any]]) -> dict[str, Any]:
+    """Counters shown under each answer: model calls, tool calls, tokens, seconds."""
+    return {
+        "llm": sum(1 for s in steps if s["type"] == "thought" and s["node"] in LLM_NODES),
+        "tool": sum(1 for s in steps if s["type"] == "tool_call"),
+        "tok": sum(s.get("tokens", 0) for s in steps),
+        "secs": round(sum(s.get("ms", 0) for s in steps) / 1000, 1),
+    }
+
+
+class ChatTurn:
+    """Iterate to get AgentEvents live; afterwards `message` holds what was saved."""
+
+    def __init__(self, graph, store: ConversationStore, thread_id: str, question: str,
+                 options: TurnOptions | None = None):
+        self.graph, self.store, self.thread_id = graph, store, thread_id
+        self.question, self.options = question, options or TurnOptions()
+        self.message: dict[str, Any] | None = None
+
+    def __iter__(self) -> Iterator[AgentEvent]:
+        conversation = self.store.get(self.thread_id)
+        if conversation is None:
+            self.store.create(self.thread_id, self.question)
+        self.store.append(self.thread_id, {"role": "user", "text": self.question})
+        config = {"configurable": {"thread_id": self.thread_id}}
+        history = None if self._has_state(config) else history_from(conversation)
+
+        steps, answer = [], None
+        for event in stream_events(self.graph, self.question, config, history):
+            if event.type == "answer":
+                answer = event.data
+                steps.append({**event.to_dict(), "data": {}})  # the answer is stored once
+            else:
+                steps.append(event.to_dict())
+            yield event
+
+        o = self.options
+        self.message = {"role": "assistant", "answer": answer, "steps": steps,
+                        "meta": {"mode": o.mode, "fusion": o.fusion, "k": o.k,
+                                 **run_stats(steps)}}
+        self.store.append(self.thread_id, self.message)
+
+    def _has_state(self, config: dict) -> bool:
+        """True when the checkpointer already remembers this thread."""
+        try:
+            return bool(self.graph.get_state(config).values.get("messages"))
+        except ValueError:  # graph compiled without a checkpointer
+            return False

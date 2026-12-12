@@ -134,6 +134,25 @@ class MongoVectorRepository:
         rows = self.db.documents.find({}, {"muc_luc": 0, "suggestions": 0, "canh_bao": 0})
         return [{"source": r.pop("_id"), **r} for r in rows]
 
+    def get_document(self, source: str) -> dict[str, Any] | None:
+        """Full document row: table of contents (muc_luc) and suggestions included."""
+        row = self.db.documents.find_one({"_id": source})
+        return {"source": row.pop("_id"), **row} if row else None
+
+    def all_suggestions(self) -> list[dict[str, Any]]:
+        """Every stored suggestion with its document, for the empty chat screen."""
+        out = []
+        for row in self.db.documents.find({}, {"suggestions": 1, "so_hieu": 1, "ten": 1}):
+            for s in row.get("suggestions") or []:
+                out.append({**s, "source": row["_id"], "van_ban": row.get("so_hieu") or row["_id"]})
+        return out
+
+    def list_chunks(self, source: str) -> list[Chunk]:
+        """Every chunk of one document in reading order, without embeddings (inspector)."""
+        rows = self.db.chunks.find({"metadata.source": source}, {"embedding": 0})
+        return sorted((Chunk(r["_id"], r["text"], r["metadata"]) for r in rows),
+                      key=lambda c: _natural(c.id))
+
     # ---- human review ----------------------------------------------------------
 
     def groups(self, loai_van_ban: str) -> list[str] | None:

@@ -38,6 +38,7 @@ class BatchEmbedder:
         self._batch = batch_size
         self._count = counter
         self.tokens_used = 0
+        self.on_progress: Callable[[int, int], None] | None = None  # (done, total), for UIs
         self._call = retry(
             retry=retry_if_exception_type(RETRYABLE), stop=stop_after_attempt(6),
             wait=wait or wait_exponential(multiplier=1, min=1, max=30), reraise=True,
@@ -52,4 +53,6 @@ class BatchEmbedder:
             tokens = sum(self._count(t) for t in batch)
             self.tokens_used += tokens
             log.info("embedded %d/%d chunks, %d tokens", i + len(batch), len(texts), tokens)
+            if self.on_progress:
+                self.on_progress(i + len(batch), len(texts))
         return vectors

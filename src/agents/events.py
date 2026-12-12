@@ -36,11 +36,13 @@ class AgentEvent:
         return asdict(self)
 
 
-def stream_events(graph, question: str, config: dict | None = None) -> Iterator[AgentEvent]:
+def stream_events(graph, question: str, config: dict | None = None,
+                  history: list | None = None) -> Iterator[AgentEvent]:
     config = {"recursion_limit": RECURSION_LIMIT, **(config or {})}
     start = time.perf_counter()
     try:
-        for update in graph.stream(new_turn(question), config, stream_mode="updates"):
+        turn = new_turn(question, history)
+        for update in graph.stream(turn, config, stream_mode="updates"):
             now = time.perf_counter()
             ms, start = int((now - start) * 1000), now
             for node, out in update.items():

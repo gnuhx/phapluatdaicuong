@@ -5,3 +5,19 @@ port = 8501
 
 [browser]
 gatherUsageStats = false
+
+[theme]
+# Light and dark palettes: Streamlit follows the OS setting, users can switch in ⋮ > Settings.
+font = "sans serif"
+
+[theme.light]
+primaryColor = "#1F4E79"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F3F6FA"
+textColor = "#1B1F24"
+
+[theme.dark]
+primaryColor = "#7FB2E5"
+backgroundColor = "#0F1419"
+secondaryBackgroundColor = "#1A222C"
+textColor = "#E6EDF3"

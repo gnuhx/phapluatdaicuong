@@ -86,10 +86,14 @@ def build_researcher(llm: BaseChatModel, tools: list[BaseTool], repo: VectorRepo
     return graph.compile(checkpointer=checkpointer)
 
 
-def new_turn(question: str) -> dict:
-    """Input for one user question (resets per-turn fields when a checkpointer is used)."""
-    return {"messages": [HumanMessage(question)], "draft": None, "answer": None,
-            "attempts": 0, "feedback": None, "usage": None}
+def new_turn(question: str, history: list | None = None) -> dict:
+    """Input for one user question (resets per-turn fields when a checkpointer is used).
+
+    `history` seeds earlier turns (question + short answer) when the checkpointer has no
+    state for this thread, e.g. a conversation reopened after the app restarted.
+    """
+    return {"messages": [*(history or []), HumanMessage(question)], "draft": None,
+            "answer": None, "attempts": 0, "feedback": None, "usage": None}
 
 
 def _fallback(messages) -> AnswerDraft:
@@ -100,15 +104,19 @@ def _fallback(messages) -> AnswerDraft:
                        nhan_dinh=[], can_them_nguon=[], cau_hoi_goi_y=[])
 
 
-def build_default_researcher(settings: Settings, checkpointer: BaseCheckpointSaver | None = None):
-    """Wire the real adapters (OpenAI + MongoDB). Raises MissingConfig if .env is incomplete."""
+def build_default_researcher(settings: Settings, checkpointer: BaseCheckpointSaver | None = None,
+                             repo: VectorRepository | None = None, k: int | None = None):
+    """Wire the real adapters (OpenAI + MongoDB). Raises MissingConfig if .env is incomplete.
+
+    `repo` reuses an open connection (the UI keeps one); `k` overrides settings.top_k.
+    """
     from src.ingestion.embedder import BatchEmbedder
     from src.llm.factory import get_embeddings, get_llm
     from src.retrieval.mongo_repository import MongoVectorRepository
     from src.tools.document_service import DocumentService
     from src.tools.langchain_tools import make_tools
 
-    repo = MongoVectorRepository.connect(settings)
+    repo = repo or MongoVectorRepository.connect(settings)
     embedder = BatchEmbedder(get_embeddings(settings), settings.embed_batch_size)
-    service = DocumentService(repo, embedder, settings.top_k)
+    service = DocumentService(repo, embedder, k or settings.top_k)
     return build_researcher(get_llm(settings), make_tools(service), repo, checkpointer)

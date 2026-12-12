@@ -134,7 +134,7 @@ class DocumentService:
         return {
             "van_ban": doc["van_ban"], "ten": doc["ten"], "vi_tri": " ".join(used),
             "ghi_chu": note,
-            "chunks": [{**_cite(c), "noi_dung": _strip_breadcrumb(c.text)} for c in text],
+            "chunks": [{**_cite(c), "noi_dung": strip_breadcrumb(c.text)} for c in text],
         }
 
     def _find(self, van_ban: str, labels: list[str], point: str | None):
@@ -262,10 +262,10 @@ def _cite(chunk: Chunk) -> dict[str, Any]:
     return out
 
 
-def _strip_breadcrumb(text: str) -> str:
+def strip_breadcrumb(text: str) -> str:
     return text.split("\n", 1)[1] if text.startswith("[") and "\n" in text else text
 
 
 def excerpt(text: str, limit: int = EXCERPT_CHARS) -> str:
-    body = _strip_breadcrumb(text).strip()
+    body = strip_breadcrumb(text).strip()
     return body if len(body) <= limit else body[:limit].rsplit(" ", 1)[0] + " …"

@@ -88,3 +88,10 @@ Mỗi mục: quyết định gì, vì sao, đã cân nhắc phương án nào. �
 ## D-019 · Tìm kiếm: câu hỏi có "Điều N" thì lấy đúng Điều đó trước
 - **Quyết định:** `search_documents` thấy "Điều N" trong câu hỏi thì lấy thẳng Điều N của mỗi văn bản luật (có số hiệu) trong phạm vi tìm, gắn `score = 1.0`, `khop_so_dieu = true`, đặt lên đầu rồi mới tới kết quả vector (bỏ trùng, vẫn giới hạn k).
 - **Vì sao:** embedding không phân biệt tốt số Điều. Chạy cả bộ, D6 ("Điều 9 có bị sửa không?") không ra Điều 9. Tra theo metadata `path` thì rẻ và chắc chắn. Đổi lại: nếu nhiều văn bản cùng có Điều N, sẽ có vài kết quả thừa, và agent tự chọn theo tên văn bản.
+
+## D-020 · Streamlit: `st.navigation`, checkpointer trong RAM + nạp lại lịch sử từ MongoDB
+- **Trang:** dùng `st.navigation` (trang nằm trong `app/views/`) thay thư mục `pages/`, để sidebar chung (lịch sử, văn bản, cài đặt agent) chỉ viết một lần và trang nào cũng có.
+- **Nhớ ngữ cảnh khi hỏi nối tiếp:** checkpointer `InMemorySaver` dùng chung cho mọi biến thể graph (đổi top-k không mất ngữ cảnh), key là `thread_id` của cuộc chat. Khi checkpointer không còn nhớ thread (app khởi động lại, mở cuộc chat cũ), `ChatTurn` nạp lại các câu hỏi + phần tóm tắt câu trả lời từ collection `conversations`. Không thêm gói `langgraph-checkpoint-mongodb`: đỡ một dependency và một collection lớn (checkpoint lưu cả kết quả tool).
+- **Đánh đổi:** trong cùng một phiên, câu hỏi nối tiếp gửi lại cả kết quả tool của các lượt trước (tốn token hơn); sau khi khởi động lại thì chỉ còn câu hỏi + tóm tắt.
+- **Điền sẵn câu hỏi:** `st.chat_input` không điền giá trị từ code được, nên câu gợi ý từ trang Tài liệu hiện trong ô soạn sẵn (`st.text_area` + Gửi/Huỷ) phía trên ô chat. Câu gợi ý trong khung chat thì bấm là gửi luôn, đúng như card yêu cầu.
+- **Fusion / Multi-agent:** đã có nút trên sidebar nhưng Sprint 4 mới nối vào; tạm thời luôn chạy Single agent, top-k chạy thật.

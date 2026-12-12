@@ -36,7 +36,7 @@ cp .env.example .env             # rồi điền OPENAI_API_KEY và MONGODB_URI
 ```bash
 .venv/bin/python scripts/ingest.py --preview     # xem chunk, không cần khoá, không tốn tiền
 .venv/bin/python scripts/ingest.py --auto        # nạp thật vào MongoDB, không hỏi
-.venv/bin/streamlit run app/streamlit_app.py     # giao diện
+.venv/bin/streamlit run app/streamlit_app.py     # giao diện: Chat · Tài liệu · Chunk inspector
 .venv/bin/python scripts/ask.py "câu hỏi"        # hỏi agent, xem từng bước Thought/Action/Observation
 .venv/bin/python scripts/run_queries.py --dry-run   # bộ câu hỏi thử: liệt kê + ước tính chi phí
 .venv/bin/pytest -q && .venv/bin/ruff check .    # kiểm tra
