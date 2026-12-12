@@ -35,6 +35,7 @@ class FakeRepo:
         self.manifests, self.docs, self.chunks = {}, {}, {}
         self.taxonomy, self.pending, self.reviews = {}, [], []
         self.suggestions, self.score = {}, 0.9
+        self.doc_rows = {}  # documents collection, for list_documents()
 
     def manifest(self, source):
         return self.manifests.get(source)
@@ -54,6 +55,19 @@ class FakeRepo:
         rows = [c for c in self.chunks.values()
                 if all(c.metadata.get(f) == v for f, v in (filters or {}).items())]
         return [SearchHit(c, self.score) for c in rows[:k]]
+
+    # ---- read side (VectorRepository)
+    def get_by_ids(self, ids):
+        return [self.chunks[i] for i in ids if i in self.chunks]
+
+    def get_section(self, van_ban, labels):
+        rows = [c for c in self.chunks.values()
+                if van_ban in (c.metadata.get("so_hieu"), c.metadata.get("source"))
+                and all(label in c.metadata.get("path", []) for label in labels)]
+        return sorted(rows, key=lambda c: c.id)
+
+    def list_documents(self):
+        return [{"source": s, **d} for s, d in self.doc_rows.items()]
 
     def save_suggestions(self, source, suggestions):
         self.suggestions[source] = suggestions

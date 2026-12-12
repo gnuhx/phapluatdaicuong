@@ -24,3 +24,10 @@ Status: `Todo`, `InProgress`, `Blocked` (chờ người dùng), `Review` (xong c
 | S1-09 | Done | [Human-in-the-loop: 3 điểm duyệt](Done_Ingestion_HumanReview_S1-09_BaDiemDuyetInterrupt.md) |
 | S1-10 | Done | [scripts/ingest.py --preview + unit test](Done_Scripts_IngestCli_S1-10_PreviewVaUnitTest.md) |
 | X-01 | Done | [Chạy toàn bộ bằng Docker Compose](Done_Infra_DockerCompose_X-01_ChayToanBoBangDockerCompose.md) |
+| S2-01 | Review | [MongoVectorRepository ($vectorSearch + filter)](Review_Retrieval_VectorRepository_S2-01_VectorSearchVaFilter.md) |
+| S2-02 | Review | [DocumentService: 4 hàm lõi](Review_Tools_DocumentService_S2-02_BonHamLoi.md) |
+| S2-03 | Review | [Bọc tool LangChain + docstring](Review_Tools_LangchainTools_S2-03_BocToolVaDocstring.md) |
+| S2-04 | Review | [Agent ReAct trên LangGraph (Researcher)](Review_Agents_ReactAgent_S2-04_ResearcherLangGraph.md) |
+| S2-05 | Review | [Structured output (3 phần) + Verify trích dẫn](Review_Agents_StructuredAnswer_S2-05_TraLoiBaPhanVaVerify.md) |
+| S2-06 | Review | [Event stream: Thought / Action / Observation](Review_Agents_EventStream_S2-06_ThoughtActionObservation.md) |
+| S2-07 | InProgress | [Chạy bộ test_queries A–E](InProgress_Eval_TestQueries_S2-07_ChayBoTestQueriesAE.md) |

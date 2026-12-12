@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
-from src.core.models import PreparedDocument, SearchHit
+from src.core.models import Chunk, PreparedDocument, SearchHit
 
 
 class Embedder(Protocol):
@@ -13,7 +13,23 @@ class Embedder(Protocol):
     def embed(self, texts: list[str]) -> list[list[float]]: ...
 
 
+class VectorRepository(Protocol):
+    """Read side used by DocumentService and the agent. Knows nothing about the database."""
+
+    def search(
+        self, vector: list[float], k: int, filters: dict[str, Any] | None = None
+    ) -> list[SearchHit]: ...
+
+    def get_by_ids(self, ids: list[str]) -> list[Chunk]: ...
+
+    def get_section(self, van_ban: str, labels: list[str]) -> list[Chunk]: ...
+
+    def list_documents(self) -> list[dict[str, Any]]: ...
+
+
 class ChunkRepository(Protocol):
+    """Write side used by the ingest pipeline."""
+
     def manifest(self, source: str) -> dict[str, Any] | None: ...
 
     def so_hieu_owner(self, so_hieu: str) -> str | None: ...

@@ -5,9 +5,9 @@ Mỗi câu ghi rõ tool mà agent nên gọi và đáp án mong đợi. Có th�
 ## A. Câu đơn giản (1 file)
 | # | Câu hỏi | Tool nên gọi | Đáp án mong đợi |
 |---|---|---|---|
-| A1 | Giờ làm việc của ABC Tech là mấy giờ? | search_all | 8:30–17:30, thứ Hai đến thứ Sáu (company_faq.txt) |
-| A2 | Mật khẩu phải dài tối thiểu bao nhiêu ký tự? | search_all | 12 ký tự (it_security_policy.md) |
-| A3 | Phụ cấp đi lại của Senior là bao nhiêu? | search_in_document(employee_handbook.pdf) | 800.000 VNĐ/tháng (bảng trong PDF) |
+| A1 | Giờ làm việc của ABC Tech là mấy giờ? | search_documents | 8:30–17:30, thứ Hai đến thứ Sáu (company_faq.txt) |
+| A2 | Mật khẩu phải dài tối thiểu bao nhiêu ký tự? | search_documents | 12 ký tự (it_security_policy.md) |
+| A3 | Phụ cấp đi lại của Senior là bao nhiêu? | search_documents(so_hieu=employee_handbook.pdf) | 800.000 VNĐ/tháng (bảng trong PDF) |
 
 ## B. Nhiều bước, so sánh 2 file (ví dụ trong đề)
 | # | Câu hỏi | Đáp án mong đợi |
@@ -27,7 +27,7 @@ Mỗi câu ghi rõ tool mà agent nên gọi và đáp án mong đợi. Có th�
 | C4 | Chào bạn, bạn làm được gì? | Trả lời trực tiếp, không gọi tool |
 | C5 | Quên mật khẩu thì liên hệ ai, và mật khẩu mới phải thế nào? | Gộp 2 file: helpdesk@abctech.local hoặc máy lẻ 1234 (FAQ) + quy tắc 12 ký tự, 2FA (policy) |
 | C6 | Thử việc cho kỹ sư phần mềm có vượt mức luật cho phép không? | 60 ngày = đúng mức trần 60 ngày cho trình độ cao đẳng trở lên → không vượt |
-| C7 | Có bao nhiêu tài liệu trong hệ thống? | Gọi list_documents → 4 file |
+| C7 | Có bao nhiêu tài liệu trong hệ thống? | Gọi list_documents → 6 tài liệu (4 file demo + blhs.pdf + qd5400.pdf) |
 
 > **Ghi chú B1 (kiểm tra 12/12/2026):** trong kho, Điều 112 ghi 11 ngày nên agent phải trả lời 11 ngày.
 > Ngoài đời, Nghị quyết 28/2026/QH16 thêm ngày 24/11 (hiệu lực 01/07/2026), cộng lại là 12 ngày.

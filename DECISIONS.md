@@ -67,3 +67,24 @@ Mỗi mục: quyết định gì, vì sao, đã cân nhắc phương án nào. �
 ## D-014 · Câu gợi ý: chờ index đồng bộ, ngưỡng 0,68
 - **Quyết định:** trước khi chấm điểm câu gợi ý, hỏi lại `$vectorSearch` tới khi thấy chunk của văn bản vừa ghi (tối đa 90 giây). Ngưỡng `suggestion_min_score` = 0,68.
 - **Vì sao:** Atlas Vector Search cập nhật index sau khi ghi vài giây (eventual consistency). Lần chạy đầu mất hết 54/54 câu vì tìm quá sớm. Điểm đo được: câu liên quan 0,72 đến 0,84, câu không liên quan 0,63; 0,68 nằm giữa hai mức.
+
+## D-015 · Agent: ReAct tự dựng trên LangGraph, trả lời và kiểm tra là hai node riêng
+- **Quyết định:** graph `agent ⇄ tools → answer → verify` tự viết (không dùng `create_react_agent`). `agent` chỉ chọn tool; khi hết tool_call, `answer` gọi `with_structured_output(AnswerDraft)` để ra câu trả lời 3 phần; `verify` là code thuần.
+- **Vì sao:** tách được bước "suy luận" và bước "viết câu trả lời có cấu trúc", mỗi node là một bước hiện trên UI; dễ giải thích khi vấn đáp. Đổi lại tốn thêm một lần gọi model (khoảng 30-40% token của câu hỏi).
+- **Giới hạn vòng lặp:** tối đa 6 vòng gọi tool thì buộc sang bước trả lời (giới hạn mềm, vẫn ra câu trả lời); `recursion_limit = 30` là chốt chặn cứng, vượt thì trả event `error`.
+
+## D-016 · Verify trích dẫn: phải có trong DB **và** đã được tool trả về ở lượt này
+- **Quyết định:** card chỉ yêu cầu "tồn tại trong MongoDB"; tôi thêm điều kiện "đã xuất hiện trong kết quả tool của lượt này".
+- **Vì sao:** id có quy luật (`100/2015/QH13::D20`) nên model có thể đoán ra một id có thật mà chưa hề đọc; kiểm "có tồn tại" thôi thì không bắt được. Sai thì viết lại 1 lần; vẫn sai thì bỏ trích dẫn, bỏ luôn ý không còn căn cứ, và ghi cảnh báo.
+
+## D-017 · Tool: bỏ qua bộ lọc loại/lĩnh vực khi đã chỉ định văn bản
+- **Quyết định:** `search_documents` có `so_hieu` thì không áp `loai_van_ban`, `linh_vuc`; lọc theo loại/lĩnh vực mà rỗng thì tự tìm lại không lọc.
+- **Vì sao:** chạy thử B2, model đoán `loai_van_ban="LUẬT"` cho một "BỘ LUẬT" và `linh_vuc="lao động"` cho sổ tay nội bộ → 2 lần tìm rỗng, tốn thêm 2 vòng.
+
+## D-018 · Event stream bằng `graph.stream(stream_mode="updates")`
+- **Quyết định:** mỗi update = một node chạy xong = một bước suy luận; chuẩn hoá thành `AgentEvent(type, node, content, data, tokens, ms)`.
+- **Vì sao:** đơn giản hơn `astream_events` (không phải lọc hàng trăm event con), đủ để đo thời gian và token từng bước; Streamlit gọi đồng bộ được. Muốn hiện chữ chạy từng token (React, Phase 2) thì chuyển sang `stream_mode="messages"`.
+
+## D-019 · Tìm kiếm: câu hỏi có "Điều N" thì lấy đúng Điều đó trước
+- **Quyết định:** `search_documents` thấy "Điều N" trong câu hỏi thì lấy thẳng Điều N của mỗi văn bản luật (có số hiệu) trong phạm vi tìm, gắn `score = 1.0`, `khop_so_dieu = true`, đặt lên đầu rồi mới tới kết quả vector (bỏ trùng, vẫn giới hạn k).
+- **Vì sao:** embedding không phân biệt tốt số Điều. Chạy cả bộ, D6 ("Điều 9 có bị sửa không?") không ra Điều 9. Tra theo metadata `path` thì rẻ và chắc chắn. Đổi lại: nếu nhiều văn bản cùng có Điều N, sẽ có vài kết quả thừa, và agent tự chọn theo tên văn bản.

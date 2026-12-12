@@ -109,14 +109,30 @@ class MongoVectorRepository:
         ])
         return [SearchHit(Chunk(r["_id"], r["text"], r["metadata"]), r["score"]) for r in rows]
 
-    def get_section(self, so_hieu: str, label: str) -> list[Chunk]:
-        """All chunks of one section, e.g. label "Điều 12"."""
-        rows = self.db.chunks.find({"metadata.so_hieu": so_hieu, "metadata.path": label})
+    # ---- read side (VectorRepository) -------------------------------------------
+
+    def get_by_ids(self, ids: list[str]) -> list[Chunk]:
+        rows = self.db.chunks.find({"_id": {"$in": list(ids)}}, {"embedding": 0})
+        return [Chunk(r["_id"], r["text"], r["metadata"]) for r in rows]
+
+    def get_section(self, van_ban: str, labels: list[str]) -> list[Chunk]:
+        """Chunks of one document whose path contains every label, in reading order.
+
+        van_ban is a so_hieu ("100/2015/QH13") or, for documents without one, the file name.
+        labels are exact path labels: ["Điều 12", "Khoản 2"], ["Phụ lục 02"].
+        """
+        query: dict[str, Any] = {"$or": [{"metadata.so_hieu": van_ban},
+                                         {"metadata.source": van_ban}]}
+        if labels:
+            query["metadata.path"] = {"$all": list(labels)}
+        rows = self.db.chunks.find(query, {"embedding": 0})
         return sorted((Chunk(r["_id"], r["text"], r["metadata"]) for r in rows),
                       key=lambda c: _natural(c.id))
 
     def list_documents(self) -> list[dict[str, Any]]:
-        return list(self.db.documents.find({}, {"muc_luc": 0}))
+        """One row per document, without the table of contents."""
+        rows = self.db.documents.find({}, {"muc_luc": 0, "suggestions": 0, "canh_bao": 0})
+        return [{"source": r.pop("_id"), **r} for r in rows]
 
     # ---- human review ----------------------------------------------------------
 
