@@ -20,7 +20,7 @@ Status: `Todo`, `InProgress`, `Blocked` (chờ người dùng), `Review` (xong c
 | S1-05 | Done | [Embed theo batch](Done_Ingestion_Embedding_S1-05_EmbedTheoBatchOpenAi.md) |
 | S1-06 | Done | [Lưu MongoDB + Vector Search index](Done_Database_VectorStore_S1-06_LuuMongoVaVectorIndex.md) |
 | S1-07 | Done | [Ingest incremental](Done_Ingestion_Incremental_S1-07_HashVaManifest.md) |
-| S1-08 | Review | [Sinh câu gợi ý lúc ingest](Review_Ingestion_Suggestions_S1-08_SinhCauGoiY.md) |
+| S1-08 | Done | [Sinh câu gợi ý lúc ingest](Done_Ingestion_Suggestions_S1-08_SinhCauGoiY.md) |
 | S1-09 | Done | [Human-in-the-loop: 3 điểm duyệt](Done_Ingestion_HumanReview_S1-09_BaDiemDuyetInterrupt.md) |
 | S1-10 | Done | [scripts/ingest.py --preview + unit test](Done_Scripts_IngestCli_S1-10_PreviewVaUnitTest.md) |
 | X-01 | Done | [Chạy toàn bộ bằng Docker Compose](Done_Infra_DockerCompose_X-01_ChayToanBoBangDockerCompose.md) |

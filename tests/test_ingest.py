@@ -14,7 +14,12 @@ from src.ingestion.groups import GroupList, unique
 from src.ingestion.loaders import UnsupportedFile, load
 from src.ingestion.pipeline import ingest, prepare
 from src.ingestion.review_graph import IngestDeps, build_ingest_graph
-from src.ingestion.suggestions import Suggestion, SuggestionList, suggest
+from src.ingestion.suggestions import (
+    Suggestion,
+    SuggestionList,
+    suggest,
+    wait_until_searchable,
+)
 from src.llm.factory import MissingConfig, get_llm
 from src.llm.usage import TokenUsage
 from src.retrieval.mongo_repository import MongoVectorRepository
@@ -182,6 +187,27 @@ def test_only_answerable_suggestions_are_kept(law, repo, embedder, settings):
     assert kept[0]["tier"] == "tra_cuu" and kept[0]["chunk_ids"]
     repo.score = 0.2
     assert suggest(doc, llm, embedder, repo, 0.65) == []
+
+
+def test_suggestions_wait_for_vector_index_to_sync(law, repo, embedder, settings):
+    """Atlas indexes new chunks a few seconds late: the first searches return nothing."""
+    ingest(law, repo, embedder, settings)
+    doc = prepare(law, settings)
+    real_search, calls = repo.search, []
+
+    def lagging_search(vector, k, filters=None):
+        calls.append(1)
+        return [] if len(calls) <= 2 else real_search(vector, k, filters)
+
+    repo.search = lagging_search
+    kept = suggest(doc, llm_returning(SuggestionList=QUESTIONS), embedder, repo, 0.65,
+                   wait_seconds=5)
+    assert kept and kept[0]["chunk_ids"]
+
+
+def test_wait_until_searchable_gives_up(repo):
+    repo.search = lambda vector, k, filters=None: []
+    assert wait_until_searchable(repo, [0.0], "x.txt", 1, wait_seconds=0, interval=0) is False
 
 
 # ---- human review graph --------------------------------------------------------

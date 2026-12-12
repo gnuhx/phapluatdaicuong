@@ -63,3 +63,7 @@ Mỗi mục: quyết định gì, vì sao, đã cân nhắc phương án nào. �
 - **Quyết định:** mặc định `CHAT_MODEL=gpt-5.4-mini`.
 - **Vì sao:** ngày 2026-12-12 OpenAI trả 404 "deprecated" cho `gpt-5-mini` (lệnh liệt kê model vẫn còn tên này, nhưng gọi thì lỗi). `gpt-5.4-mini` là bản mini mới nhất, có giá trên trang chính thức: $0,75 / 1 triệu token vào, $4,50 ra. Nạp đủ bộ 6 file tốn khoảng $0,016 tiền chat.
 - **Đổi model:** chỉ sửa `CHAT_MODEL` trong `.env`.
+
+## D-014 · Câu gợi ý: chờ index đồng bộ, ngưỡng 0,68
+- **Quyết định:** trước khi chấm điểm câu gợi ý, hỏi lại `$vectorSearch` tới khi thấy chunk của văn bản vừa ghi (tối đa 90 giây). Ngưỡng `suggestion_min_score` = 0,68.
+- **Vì sao:** Atlas Vector Search cập nhật index sau khi ghi vài giây (eventual consistency). Lần chạy đầu mất hết 54/54 câu vì tìm quá sớm. Điểm đo được: câu liên quan 0,72 đến 0,84, câu không liên quan 0,63; 0,68 nằm giữa hai mức.

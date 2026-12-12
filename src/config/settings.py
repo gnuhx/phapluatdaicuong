@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     chunk_overlap: int = 150
     max_chars: int = 2000  # hard limit for every chunk
     embed_batch_size: int = 64
-    suggestion_min_score: float = 0.65  # Atlas cosine score, 0..1
+    suggestion_min_score: float = 0.68  # Atlas score 0..1; measured: related 0.72+, unrelated ~0.63
 
     data_dir: Path = ROOT / "data" / "raw"
     cache_dir: Path = ROOT / ".cache"
