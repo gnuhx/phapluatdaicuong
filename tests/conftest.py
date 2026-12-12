@@ -67,6 +67,15 @@ class FakeRepo:
     def add_pending_groups(self, loai, groups, source):
         self.pending += [(loai, g, source) for g in groups]
 
+    def pending_groups(self):
+        return [{"loai_van_ban": lo, "group": g, "sources": [s]} for lo, g, s in self.pending]
+
+    def resolve_pending_group(self, loai, group, approve):
+        if approve:
+            self.taxonomy.setdefault(loai, []).append(group)
+        self.pending = [p for p in self.pending if p[:2] != (loai, group)]
+        self.log_review({"step": "pending_group", "group": group, "approved": approve})
+
     def log_review(self, entry):
         self.reviews.append(entry)
 

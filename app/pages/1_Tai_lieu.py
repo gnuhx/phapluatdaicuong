@@ -15,6 +15,7 @@ from src.ingestion.loaders import SUPPORTED  # noqa: E402
 from src.ingestion.pipeline import prepare  # noqa: E402
 from src.ingestion.review_graph import build_ingest_graph, make_deps  # noqa: E402
 from src.llm.factory import MissingConfig  # noqa: E402
+from src.retrieval.mongo_repository import MongoVectorRepository  # noqa: E402
 
 TYPES = ["BỘ LUẬT", "LUẬT", "NGHỊ ĐỊNH", "THÔNG TƯ", "QUYẾT ĐỊNH", "KHÁC"]
 STATUS = {"indexed": "Đã nạp", "skipped": "File không đổi, bỏ qua", "preview": "Xem trước",
@@ -53,6 +54,46 @@ def auto_approve() -> None:
         step(Command(resume={"ok": True}))
     st.rerun()
 
+
+@st.cache_resource
+def get_repo():
+    try:
+        return MongoVectorRepository.connect(settings)
+    except MissingConfig:
+        return None  # no MONGODB_URI: preview-only mode
+
+
+def pending_queue() -> None:
+    """Groups found after the taxonomy was approved wait here instead of entering silently."""
+    repo = get_repo()
+    if repo is None:
+        return
+    try:
+        pending = repo.pending_groups()
+    except Exception as exc:  # unreachable database must not break the upload flow
+        st.caption(f"Không đọc được hàng chờ nhóm mới ({type(exc).__name__}).")
+        return
+    if not pending:
+        return
+    with st.expander(f"🆕 Nhóm mới cần duyệt ({len(pending)})", expanded=True):
+        st.caption("AI gặp các nhóm này sau khi danh sách đã được duyệt. "
+                   "Thêm vào danh sách chính thức hoặc bỏ đi.")
+        for loai in sorted({p["loai_van_ban"] for p in pending}):
+            st.markdown(f"**{loai}** · đang có: {', '.join(repo.groups(loai) or []) or '(trống)'}")
+            for p in (p for p in pending if p["loai_van_ban"] == loai):
+                name, src, ok, no = st.columns([3, 3, 1, 1])
+                name.write(p["group"])
+                src.caption(", ".join(p.get("sources", [])))
+                key = f"{loai}|{p['group']}"
+                if ok.button("Thêm", key=f"ok|{key}"):
+                    repo.resolve_pending_group(loai, p["group"], approve=True)
+                    st.rerun()
+                if no.button("Bỏ", key=f"no|{key}"):
+                    repo.resolve_pending_group(loai, p["group"], approve=False)
+                    st.rerun()
+
+
+pending_queue()
 
 uploaded = st.file_uploader("Kéo thả file vào đây", type=[s[1:] for s in SUPPORTED])
 existing = sorted(p.name for p in settings.data_dir.glob("*") if p.suffix.lower() in SUPPORTED)

@@ -134,6 +134,20 @@ class MongoVectorRepository:
                 {"loai_van_ban": loai_van_ban, "group": group},
                 {"$addToSet": {"sources": source}}, upsert=True)
 
+    def pending_groups(self) -> list[dict[str, Any]]:
+        """Group names the LLM found outside the approved list, waiting for a human."""
+        return list(self.db.group_pending.find({}, {"_id": 0}).sort(
+            [("loai_van_ban", 1), ("group", 1)]))
+
+    def resolve_pending_group(self, loai_van_ban: str, group: str, approve: bool) -> None:
+        """Approve (add to the taxonomy) or reject one waiting group, and log the decision."""
+        if approve:
+            self.db.group_taxonomy.update_one(
+                {"_id": loai_van_ban}, {"$addToSet": {"groups": group}}, upsert=True)
+        self.db.group_pending.delete_one({"loai_van_ban": loai_van_ban, "group": group})
+        self.log_review({"step": "pending_group", "loai_van_ban": loai_van_ban,
+                         "group": group, "approved": approve})
+
     def log_review(self, entry: dict[str, Any]) -> None:
         self.db.review_log.insert_one({**entry, "at": datetime.now(UTC).isoformat()})
 
