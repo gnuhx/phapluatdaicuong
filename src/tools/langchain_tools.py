@@ -20,7 +20,7 @@ from src.tools.document_service import DocumentError, DocumentService
 log = logging.getLogger(__name__)
 
 
-def _run(fn: Callable[[], Any]) -> str:
+def run_tool(fn: Callable[[], Any]) -> str:
     try:
         return json.dumps(fn(), ensure_ascii=False)
     except DocumentError as exc:
@@ -44,16 +44,19 @@ def make_tools(service: DocumentService) -> list[BaseTool]:
           "luat lao dong") và cần biết đúng mã văn bản để tìm tiếp;
         - cần biết một văn bản có trong kho hay không trước khi kết luận "không có thông tin".
         """
-        return _run(service.list_documents)
+        return run_tool(service.list_documents)
 
     @tool
     def search_documents(query: str, so_hieu: str | None = None,
                          loai_van_ban: str | None = None, linh_vuc: str | None = None,
-                         k: int = 5) -> str:
+                         k: int | None = None) -> str:
         """Tìm các đoạn văn bản liên quan tới câu hỏi (tìm theo nghĩa, không cần đúng từ).
         Trả về danh sách đoạn, mỗi đoạn có `id` (dùng để trích dẫn), `van_ban`, `vi_tri`
         (Chương > Điều > Khoản...), `trich` (trích đoạn), `score` (0..1, càng cao càng liên
         quan), có thể kèm `sua_doi` (điều khoản đã bị sửa) và `canh_bao` (số đọc từ bản scan).
+        Đoạn có `khop_so_dieu: true` là Điều được nêu số trong câu tìm kiếm. Khi hệ thống bật
+        Fusion RAG, kết quả có dạng {"bien_the": [các câu tìm viết lại], "ket_qua": [các đoạn]}
+        và `score` là điểm RRF (chỉ dùng để xếp hạng).
 
         Dùng cho hầu hết câu hỏi về nội dung. Câu hỏi so sánh hai nguồn (vd sổ tay công ty với
         luật) thì gọi riêng cho từng nguồn, mỗi lần đặt `so_hieu` của nguồn đó.
@@ -65,9 +68,9 @@ def make_tools(service: DocumentService) -> list[BaseTool]:
         - loai_van_ban: lọc theo loại: "BỘ LUẬT", "LUẬT", "NGHỊ ĐỊNH", "THÔNG TƯ",
           "QUYẾT ĐỊNH", "KHÁC" (tài liệu nội bộ công ty).
         - linh_vuc: lọc theo lĩnh vực, vd "lao động", "hình sự", "quy hoạch".
-        - k: số đoạn muốn lấy, 1 đến 10 (mặc định 5).
+        - k: số đoạn muốn lấy, 1 đến 10. Bỏ trống để dùng mặc định do người dùng chọn.
         """
-        return _run(lambda: service.search_documents(query, so_hieu, loai_van_ban, linh_vuc, k))
+        return run_tool(lambda: service.search_documents(query, so_hieu, loai_van_ban, linh_vuc, k))
 
     @tool
     def get_section(so_hieu: str, path: str) -> str:
@@ -84,7 +87,7 @@ def make_tools(service: DocumentService) -> list[BaseTool]:
         - path: vị trí, vd "Điều 12", "Điều 12 khoản 2", "Điều 51 khoản 1 điểm đ",
           "Phụ lục 02", "Điều 1 khoản 5 mục 5.1".
         """
-        return _run(lambda: service.get_section(so_hieu, path))
+        return run_tool(lambda: service.get_section(so_hieu, path))
 
     @tool
     def get_related(so_hieu: str, path: str) -> str:
@@ -97,6 +100,6 @@ def make_tools(service: DocumentService) -> list[BaseTool]:
 
         Tham số giống get_section: so_hieu (văn bản) và path (vd "Điều 12 khoản 2").
         """
-        return _run(lambda: service.get_related(so_hieu, path))
+        return run_tool(lambda: service.get_related(so_hieu, path))
 
     return [list_documents, search_documents, get_section, get_related]

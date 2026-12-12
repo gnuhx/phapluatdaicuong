@@ -112,3 +112,37 @@ def repo():
 @pytest.fixture
 def embedder():
     return FakeEmbedder()
+
+
+class FakeConversationStore:
+    """In-memory ConversationStore."""
+
+    def __init__(self):
+        self.rows = {}
+        self.clock = 0
+
+    def _tick(self):
+        self.clock += 1
+        return f"2026-12-12T00:00:{self.clock:02d}+00:00"
+
+    def create(self, thread_id, title):
+        from src.retrieval.conversation_store import make_title
+
+        now = self._tick()
+        self.rows.setdefault(thread_id, {"_id": thread_id, "title": make_title(title),
+                                         "created_at": now, "updated_at": now, "messages": []})
+
+    def append(self, thread_id, message):
+        self.rows[thread_id]["messages"].append(message)
+        self.rows[thread_id]["updated_at"] = self._tick()
+
+    def get(self, thread_id):
+        return self.rows.get(thread_id)
+
+    def recent(self, limit=30):
+        rows = sorted(self.rows.values(), key=lambda r: r["updated_at"], reverse=True)[:limit]
+        return [{"_id": r["_id"], "title": r["title"], "updated_at": r["updated_at"],
+                 "questions": sum(m["role"] == "user" for m in r["messages"])} for r in rows]
+
+    def delete(self, thread_id):
+        self.rows.pop(thread_id, None)

@@ -31,3 +31,19 @@ Status: `Todo`, `InProgress`, `Blocked` (chờ người dùng), `Review` (xong c
 | S2-05 | Review | [Structured output (3 phần) + Verify trích dẫn](Review_Agents_StructuredAnswer_S2-05_TraLoiBaPhanVaVerify.md) |
 | S2-06 | Review | [Event stream: Thought / Action / Observation](Review_Agents_EventStream_S2-06_ThoughtActionObservation.md) |
 | S2-07 | InProgress | [Chạy bộ test_queries A–E](InProgress_Eval_TestQueries_S2-07_ChayBoTestQueriesAE.md) |
+| S3-01 | Review | [Streamlit: khung app + sidebar + toggle](Review_App_StreamlitShell_S3-01_KhungAppSidebarToggle.md) |
+| S3-02 | Review | [Streamlit: chat + st.status hiện từng bước agent](Review_App_ChatStatus_S3-02_ChatVaStatusTungBuoc.md) |
+| S3-03 | Review | [Streamlit: câu trả lời 3 phần + căn cứ + nút câu gợi ý](Review_App_AnswerView_S3-03_TraLoiBaPhanCanCuGoiY.md) |
+| S3-04 | Review | [Streamlit: cây mục lục + câu gợi ý theo từng văn bản](Review_App_TocSuggestions_S3-04_CayMucLucVaGoiY.md) |
+| S3-05 | InProgress | [Streamlit: trang Upload + Chunk inspector](InProgress_App_UploadInspector_S3-05_TrangUploadVaChunkInspector.md) |
+| S3-06 | Review | [Lưu hội thoại vào MongoDB + lịch sử chat ở sidebar](Review_App_Conversations_S3-06_LuuHoiThoaiVaLichSu.md) |
+| S4-01 | Review | [Bonus A – Fusion RAG (multi-query + RRF)](Review_Retrieval_FusionRag_S4-01_MultiQueryVaRrf.md) |
+| S4-02 | InProgress | [Bonus B – MCP server cho bộ tool](InProgress_Mcp_McpServer_S4-02_FastMcpChoBoTool.md) |
+| S4-03 | Review | [Bonus C – Multi-agent: Researcher → Writer → Verify](Review_Agents_MultiAgent_S4-03_ResearcherWriterVerify.md) |
+| S4-04 | Todo | [(Tuỳ chọn) So sánh 2 cấu hình model trên cùng bộ test](Todo_Eval_ModelCompare_S4-04_SoSanhHaiCauHinhModel.md) |
+| S5-01 | Review | [Docker hoá: Streamlit app + MCP server + docker-compose](Review_Infra_DockerProd_S5-01_StreamlitMcpCaddyCompose.md) |
+| S5-02 | Blocked | [Deploy lên EC2 (Streamlit + MCP server)](Blocked_Infra_Ec2Deploy_S5-02_DeployLenEc2.md) |
+| S5-03 | Blocked | [Secrets, S3 lưu file gốc, CloudWatch log](Blocked_Infra_SecretsS3Logs_S5-03_SsmS3CloudWatch.md) |
+| S5-04 | InProgress | [Kịch bản demo 7 bước + video dự phòng](InProgress_Demo_DemoScript_S5-04_KichBan7BuocVaVideo.md) |
+| S5-05 | Review | [Ôn vấn đáp + tài liệu kiến trúc](Review_Docs_VanDap_S5-05_OnVanDapVaKienTruc.md) |
+| S5-06 | Review | [CI/CD: push lên main → test → tự deploy EC2](Review_Infra_CiCd_S5-06_GithubActionsAutoDeploy.md) |

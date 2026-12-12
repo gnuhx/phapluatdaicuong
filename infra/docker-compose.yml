@@ -8,7 +8,8 @@ x-app: &app
     target: base
   image: phapluat-app:latest
   env_file:
-    - path: ../.env
+    # Local: ../.env. EC2: ENV_FILE=/run/phapluat/app.env, written from SSM at boot (RAM only).
+    - path: ${ENV_FILE:-../.env}
       required: false
   user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
   volumes:
@@ -21,6 +22,26 @@ services:
     <<: *app
     ports:
       - "8501:8501"
+    environment:
+      # Empty: the agent queries MongoDB itself. Bonus B demo, tools over MCP:
+      #   APP_MCP_URL=http://mcp:8000/mcp docker compose up -d
+      MCP_URL: "${APP_MCP_URL:-}"
+    restart: unless-stopped
+
+  # MCP server (Bonus B): the document tools over streamable HTTP at http://localhost:8000/mcp
+  mcp:
+    <<: *app
+    command: ["python", "-m", "mcp_server.server"]
+    ports:
+      - "8000:8000"
+    environment:
+      MCP_URL: ""
+    healthcheck:
+      # any HTTP answer means the server is up (a bare GET on /mcp is a 4xx by design)
+      test: ["CMD-SHELL", "curl -s -o /dev/null http://localhost:8000/mcp || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
     restart: unless-stopped
 
   # One-off jobs:  docker compose run --rm ingest [--preview|--force|file...]

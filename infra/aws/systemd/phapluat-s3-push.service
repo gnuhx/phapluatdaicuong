@@ -1,0 +1,7 @@
+[Unit]
+Description=Copy uploaded originals (data/raw) to S3
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/default/phapluat
+ExecStart=/opt/phapluat/infra/aws/s3-sync.sh push

@@ -1,0 +1,268 @@
+"""Tài liệu: browse the table of contents + suggestions, or upload with 3 human checkpoints."""
+
+from __future__ import annotations
+
+import uuid
+from pathlib import Path
+
+import pymupdf
+import streamlit as st
+from langgraph.types import Command
+
+from app.common import CHAT_PAGE, documents, get_repo, get_service, prefill, settings
+from src.agents.presenter import suggestion_tiers, toc_groups
+from src.ingestion.loaders import SUPPORTED
+from src.ingestion.pipeline import prepare
+from src.ingestion.review_graph import build_ingest_graph, make_deps
+from src.llm.factory import MissingConfig
+from src.tools.document_service import DocumentError, strip_breadcrumb
+
+TYPES = ["BỘ LUẬT", "LUẬT", "NGHỊ ĐỊNH", "THÔNG TƯ", "QUYẾT ĐỊNH", "KHÁC"]
+STATUS = {"indexed": "Đã nạp", "skipped": "File không đổi, bỏ qua", "preview": "Xem trước",
+          "cancelled": "Đã dừng, hãy tải bản chữ khác lên"}
+
+
+# ---- browse: table of contents + suggestions ----------------------------------------
+
+@st.dialog("Nguyên văn", width="large")
+def show_section(van_ban: str, entry: dict[str, str]) -> None:
+    st.markdown(f"**{entry['label']}** · {entry['title']}")
+    try:
+        section = get_service().get_section(van_ban, entry["label"])
+        if section.get("ghi_chu"):
+            st.caption(section["ghi_chu"])
+        for c in section["chunks"]:
+            st.markdown(c["noi_dung"])
+            for note in c.get("sua_doi") or []:
+                st.caption(f"✏️ Sửa đổi: {note}")
+    except (DocumentError, MissingConfig):
+        # Labels outside the legal pattern (e.g. handbook headings): open the chunk itself.
+        found = get_repo().get_by_ids([entry["chunk_id"]])
+        st.markdown(strip_breadcrumb(found[0].text) if found else "Không tìm thấy đoạn này.")
+    if st.button("💬 Hỏi về mục này", type="primary"):
+        prefill(f"{entry['label']} của {van_ban} quy định gì?")
+        st.switch_page(CHAT_PAGE)
+
+
+def browse() -> None:
+    repo = get_repo()
+    docs = documents()
+    if repo is None or not docs:
+        st.info("Chưa có văn bản nào trong kho (hoặc chưa kết nối MongoDB). Nạp ở tab bên cạnh.")
+        return
+    names = {d["source"]: f"{d.get('so_hieu') or d['source']} · {d.get('ten') or ''}"
+             for d in docs}
+    source = st.selectbox("Văn bản", list(names), format_func=names.get)
+    doc = repo.get_document(source) or {}
+    van_ban = doc.get("so_hieu") or source
+    a, b, c = st.columns(3)
+    a.metric("Loại", doc.get("loai_van_ban") or "—")
+    b.metric("Chunk", doc.get("so_chunk") or 0)
+    c.metric("Số trang", doc.get("so_trang") or "—")
+
+    toc_col, sug_col = st.columns([3, 2], gap="large")
+    with toc_col:
+        st.markdown("#### Mục lục")
+        groups = toc_groups(doc.get("muc_luc") or [])
+        if not groups:
+            st.caption("Văn bản này không có mục lục.")
+        for chuong, entries in groups:
+            with st.expander(f"{chuong or 'Toàn văn'} ({len(entries)})",
+                             expanded=len(groups) == 1):
+                for i, e in enumerate(entries):
+                    label = f"{e['label']} · {e['title']}"[:90]
+                    if st.button(label, key=f"toc|{source}|{chuong}|{i}", type="tertiary"):
+                        show_section(van_ban, e)
+    with sug_col:
+        st.markdown("#### Câu hỏi gợi ý")
+        st.caption("Bấm để mở trang Chat với câu hỏi điền sẵn, sửa rồi gửi.")
+        tiers = suggestion_tiers(doc.get("suggestions") or [])
+        for tab, (label, questions) in zip(st.tabs(list(tiers)), tiers.items(), strict=True):
+            with tab:
+                if not questions:
+                    st.caption(f"Chưa có câu {label.lower()}.")
+                for i, q in enumerate(questions):
+                    if st.button(q, key=f"sug|{source}|{label}|{i}", width="stretch"):
+                        prefill(q)
+                        st.switch_page(CHAT_PAGE)
+
+
+# ---- upload: ingest with 3 human checkpoints ----------------------------------------
+
+@st.cache_resource
+def get_ingest(preview: bool):
+    # Cached so paused threads survive Streamlit reruns; deps kept for the progress hook.
+    deps = make_deps(settings, preview)
+    return build_ingest_graph(deps), deps
+
+
+def step(payload) -> None:
+    job = st.session_state.job
+    config = {"configurable": {"thread_id": job["thread"]}}
+    graph, deps = get_ingest(job["preview"])
+    bar = st.progress(0.0, text="Đang xử lý (bản scan mất vài phút ở lần đầu)…")
+    if deps.embedder is not None:
+        deps.embedder.on_progress = lambda done, total: bar.progress(
+            done / total, text=f"Đang embed {done}/{total} chunk…")
+    try:
+        state = graph.invoke(payload, config)
+    finally:
+        if deps.embedder is not None:
+            deps.embedder.on_progress = None
+        bar.empty()
+    job["state"] = {k: v for k, v in state.items() if k != "__interrupt__"}
+    job["question"] = state["__interrupt__"][0].value if "__interrupt__" in state else None
+    if job["state"].get("status") == "indexed":
+        documents.clear()  # sidebar and browse tab show the new document right away
+
+
+def resume(answer: dict) -> None:
+    step(Command(resume=answer))
+    st.rerun()
+
+
+def auto_approve() -> None:
+    """Accept the default at every remaining checkpoint."""
+    # LangGraph treats an empty resume value as "no answer", so send something.
+    while st.session_state.job["question"]:
+        step(Command(resume={"ok": True}))
+    st.rerun()
+
+
+def pending_queue() -> None:
+    """Groups found after the taxonomy was approved wait here instead of entering silently."""
+    repo = get_repo()
+    if repo is None:
+        return
+    try:
+        pending = repo.pending_groups()
+    except Exception as exc:  # unreachable database must not break the upload flow
+        st.caption(f"Không đọc được hàng chờ nhóm mới ({type(exc).__name__}).")
+        return
+    if not pending:
+        return
+    with st.expander(f"🆕 Nhóm mới cần duyệt ({len(pending)})", expanded=True):
+        st.caption("AI gặp các nhóm này sau khi danh sách đã được duyệt. "
+                   "Thêm vào danh sách chính thức hoặc bỏ đi.")
+        for loai in sorted({p["loai_van_ban"] for p in pending}):
+            st.markdown(f"**{loai}** · đang có: {', '.join(repo.groups(loai) or []) or '(trống)'}")
+            for p in (p for p in pending if p["loai_van_ban"] == loai):
+                name, src, ok, no = st.columns([3, 3, 1, 1])
+                name.write(p["group"])
+                src.caption(", ".join(p.get("sources", [])))
+                key = f"{loai}|{p['group']}"
+                if ok.button("Thêm", key=f"ok|{key}"):
+                    repo.resolve_pending_group(loai, p["group"], approve=True)
+                    st.rerun()
+                if no.button("Bỏ", key=f"no|{key}"):
+                    repo.resolve_pending_group(loai, p["group"], approve=False)
+                    st.rerun()
+
+
+def checkpoint(q: dict, path: Path) -> None:
+    with st.container(border=True):
+        st.markdown(f"#### {q['title']}")
+        if q["step"] == "meta":
+            m = q["meta"]
+            with st.form("meta"):
+                ten = st.text_input("Tên văn bản", m["ten"])
+                a, b, c = st.columns(3)
+                loai = a.selectbox("Loại", TYPES, TYPES.index(m["loai_van_ban"]))
+                so = b.text_input("Số hiệu", m["so_hieu"] or "")
+                ngay = c.text_input("Ngày ban hành (YYYY-MM-DD)", m["ngay_ban_hanh"] or "")
+                co_quan = st.text_input("Cơ quan ban hành", m["co_quan"] or "")
+                if st.form_submit_button("✅ Duyệt", type="primary"):
+                    resume({"meta": {"ten": ten, "loai_van_ban": loai, "so_hieu": so or None,
+                                     "ngay_ban_hanh": ngay or None, "co_quan": co_quan or None}})
+        elif q["step"] == "quality":
+            st.warning(q["message"])
+            page = st.selectbox("Xem thử trang", q["bad_pages"])
+            with pymupdf.open(path) as pdf:
+                a, b = st.columns(2)
+                a.image(pdf[page - 1].get_pixmap(dpi=80).tobytes("png"), caption="Ảnh trang")
+                b.text_area("Chữ máy đọc được khi chưa OCR", pdf[page - 1].get_text(), height=500)
+            choices = {"ocr": "OCR lại các trang này", "skip": "Bỏ các trang này",
+                       "cancel": "Dừng, tôi sẽ tải bản chữ khác"}
+            if not q["can_ocr"]:
+                choices.pop("ocr")
+                st.info("Muốn OCR, chạy: bash scripts/setup_ocr.sh")
+            choice = st.radio("Xử lý thế nào?", list(choices), format_func=choices.get)
+            if st.button("✅ Duyệt", type="primary"):
+                resume({"choice": choice})
+        elif q["step"] == "groups":
+            st.caption("Mỗi dòng một nhóm. Duyệt một lần cho loại văn bản này.")
+            text = st.text_area("Nhóm đối tượng", "\n".join(q["groups"]), height=220)
+            if st.button("✅ Duyệt", type="primary"):
+                resume({"groups": text.splitlines()})
+        if st.button("⏩ Tự duyệt các bước còn lại"):
+            auto_approve()
+
+
+def result(job: dict, path: Path) -> None:
+    state = job["state"]
+    st.success(f"{STATUS.get(state.get('status'), 'Xong')} · {state.get('chunks', 0)} chunk · "
+               f"{state.get('tokens', 0)} token embed")
+    for w in state.get("warnings", []):
+        st.warning(w)
+    if state.get("status") == "indexed":
+        st.page_link(CHAT_PAGE, label="Hỏi ngay về văn bản này", icon="💬")
+    if state.get("status") in ("preview", "indexed"):
+        skip = state["bad_pages"] if state.get("ocr_choice") == "skip" else None
+        doc = prepare(path, settings, skip_pages=skip)
+        st.dataframe(
+            [{"id": c.id, "vị trí": " > ".join(c.metadata["path"]),
+              "tiêu đề": c.metadata["tieu_de"], "trang": c.metadata["page"],
+              "ký tự": len(c.text), "ocr": c.metadata["ocr"],
+              "cách cắt": c.metadata["chunk_strategy"]} for c in doc.chunks],
+            hide_index=True,
+        )
+        with st.expander(f"Phần đã bỏ khi làm sạch ({len(doc.dropped)})"):
+            st.dataframe([{"lý do": d.reason, "trang": d.page, "nội dung": d.text[:300]}
+                          for d in doc.dropped], hide_index=True)
+
+
+def upload() -> None:
+    pending_queue()
+    uploaded = st.file_uploader("Kéo thả file vào đây", type=[s[1:] for s in SUPPORTED])
+    existing = sorted(p.name for p in settings.data_dir.glob("*")
+                      if p.suffix.lower() in SUPPORTED)
+    chosen = st.selectbox("Hoặc chọn file đã có", existing, index=None, placeholder="Chọn file…")
+    left, right = st.columns(2)
+    preview = left.checkbox("Chỉ xem trước chunk (không embed)", value=True)
+    auto = right.checkbox("Tự duyệt hết", value=False)
+
+    if st.button("Bắt đầu", type="primary", disabled=not (uploaded or chosen)):
+        if uploaded:
+            settings.data_dir.mkdir(parents=True, exist_ok=True)
+            path = settings.data_dir / Path(uploaded.name).name
+            path.write_bytes(uploaded.getvalue())
+        else:
+            path = settings.data_dir / chosen
+        st.session_state.job = {"thread": uuid.uuid4().hex, "path": str(path),
+                                "preview": preview, "question": None, "state": {}}
+        try:
+            step({"path": str(path), "auto": auto, "force": False})
+        except MissingConfig as exc:
+            del st.session_state["job"]
+            st.error(f"{exc} Điền theo .env.example, hoặc bật 'Chỉ xem trước chunk'.")
+
+    job = st.session_state.get("job")
+    if not job:
+        return
+    path = Path(job["path"])
+    st.divider()
+    st.subheader(path.name)
+    if job["question"]:
+        checkpoint(job["question"], path)
+    else:
+        result(job, path)
+
+
+st.title("📂 Tài liệu")
+browse_tab, upload_tab = st.tabs(["📚 Mục lục & câu gợi ý", "⬆️ Nạp tài liệu"])
+with browse_tab:
+    browse()
+with upload_tab:
+    st.caption("Nạp ngay trong tiến trình app (không chạy song song 2 tiến trình ghi DB). "
+               "File không đổi được bỏ qua nhờ so hash, không tốn tiền embed.")
+    upload()

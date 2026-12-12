@@ -14,6 +14,7 @@ from typing import Any
 from src.core.interfaces import Embedder, VectorRepository
 from src.core.models import Chunk
 from src.ingestion.quality import fold
+from src.retrieval.fusion import FusionRetriever
 
 EXCERPT_CHARS = 700
 MAX_SECTION_CHARS = 6000
@@ -31,8 +32,10 @@ class DocumentError(Exception):
 
 
 class DocumentService:
-    def __init__(self, repo: VectorRepository, embedder: Embedder, default_k: int = 5):
+    def __init__(self, repo: VectorRepository, embedder: Embedder, default_k: int = 5,
+                 fusion: FusionRetriever | None = None):
         self.repo, self.embedder, self.default_k = repo, embedder, default_k
+        self.fusion = fusion  # set: every search runs Fusion RAG (multi-query + RRF)
 
     # ---- 1. list_documents -----------------------------------------------------
 
@@ -70,8 +73,12 @@ class DocumentService:
 
     def search_documents(self, query: str, so_hieu: str | None = None,
                          loai_van_ban: str | None = None, linh_vuc: str | None = None,
-                         k: int | None = None) -> list[dict[str, Any]]:
-        """Semantic search, optionally restricted to one document, type or field."""
+                         k: int | None = None) -> list[dict[str, Any]] | dict[str, Any]:
+        """Semantic search, optionally restricted to one document, type or field.
+
+        Plain mode returns the list of hits. Fusion mode returns
+        {"bien_the": [rewritten queries], "ket_qua": [hits]} so the UI can show the variants.
+        """
         if not query.strip():
             raise DocumentError("Câu tìm kiếm đang trống.")
         filters: dict[str, Any] = {}
@@ -85,15 +92,23 @@ class DocumentService:
             if linh_vuc:
                 filters["linh_vuc"] = linh_vuc.lower()
         k = max(1, min(int(k or self.default_k), 10))
-        vector = self.embedder.embed([query])[0]
-        hits = self.repo.search(vector, k, filters or None)
+        variants, hits = self._search(query, k, filters or None)
         if not hits and filters and not so_hieu:
-            hits = self.repo.search(vector, k, None)  # a wrong guess must not hide everything
+            variants, hits = self._search(query, k, None)  # a wrong guess must not hide all
         exact = self._exact_articles(query, filters.get("source"))
         seen = {c["id"] for c in exact}
-        return exact + [{**_cite(hit.chunk), "score": round(hit.score, 3),
-                         "trich": excerpt(hit.chunk.text)}
-                        for hit in hits if hit.chunk.id not in seen][:k]
+        found = exact + [{**_cite(hit.chunk), "score": round(hit.score, 4),
+                          "trich": excerpt(hit.chunk.text)}
+                         for hit in hits if hit.chunk.id not in seen][:k]
+        if self.fusion is None:
+            return found
+        return {"bien_the": variants, "ket_qua": found}
+
+    def _search(self, query: str, k: int, filters: dict[str, Any] | None):
+        if self.fusion is not None:
+            result = self.fusion.search(query, k, filters)
+            return result.variants, result.hits
+        return [], self.repo.search(self.embedder.embed([query])[0], k, filters)
 
     def _exact_articles(self, query: str, source: str | None) -> list[dict[str, Any]]:
         """'Điều 9 có bị sửa đổi không?': vectors do not match article numbers, so fetch
@@ -134,7 +149,7 @@ class DocumentService:
         return {
             "van_ban": doc["van_ban"], "ten": doc["ten"], "vi_tri": " ".join(used),
             "ghi_chu": note,
-            "chunks": [{**_cite(c), "noi_dung": _strip_breadcrumb(c.text)} for c in text],
+            "chunks": [{**_cite(c), "noi_dung": strip_breadcrumb(c.text)} for c in text],
         }
 
     def _find(self, van_ban: str, labels: list[str], point: str | None):
@@ -262,10 +277,10 @@ def _cite(chunk: Chunk) -> dict[str, Any]:
     return out
 
 
-def _strip_breadcrumb(text: str) -> str:
+def strip_breadcrumb(text: str) -> str:
     return text.split("\n", 1)[1] if text.startswith("[") and "\n" in text else text
 
 
 def excerpt(text: str, limit: int = EXCERPT_CHARS) -> str:
-    body = _strip_breadcrumb(text).strip()
+    body = strip_breadcrumb(text).strip()
     return body if len(body) <= limit else body[:limit].rsplit(" ", 1)[0] + " …"

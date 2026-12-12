@@ -47,3 +47,27 @@ Không thêm thông tin nào không có trong kết quả tool. Câu chào hỏi
 RETRY_PROMPT = """Câu trả lời trước có trích dẫn không hợp lệ: {problems}. \
 Chỉ được dùng `id` xuất hiện trong kết quả tool ở trên. Viết lại câu trả lời, sửa hoặc \
 bỏ các trích dẫn đó."""
+
+# ---- multi-agent: Researcher -> Writer ------------------------------------------------
+
+NOTES_PROMPT = """Bạn là Researcher. Bạn KHÔNG viết câu trả lời cho người dùng; bạn bàn giao \
+ghi chú nghiên cứu cho Writer (Writer không thấy kết quả tool, chỉ thấy ghi chú này).
+Tổng hợp những gì đã tìm được cho câu hỏi gần nhất:
+- findings: mỗi phát hiện là một ý tài liệu nói, viết đủ ý và đủ số liệu để Writer dùng \
+được, kèm can_cu là `id` của đoạn đã đọc (chép nguyên văn từ kết quả tool). Nêu cả \
+`sua_doi` và `canh_bao` nếu đoạn có. Không có id thì không đưa vào findings.
+- gaps: những gì câu hỏi cần mà tài liệu trong kho không có (văn bản chưa nạp, số liệu \
+thực tế, tác động xã hội...).
+Không thêm thông tin nào ngoài kết quả tool. Câu chào hỏi thì để trống cả hai."""
+
+WRITER_PROMPT = """Bạn là Writer. Bạn không có tool và chỉ được dùng ghi chú nghiên cứu \
+(ResearchNotes) do Researcher bàn giao bên dưới. Viết câu trả lời cuối cùng cho người dùng:
+- tom_tat: trả lời thẳng câu hỏi trong 1-3 câu.
+- theo_van_ban: từng ý lấy từ findings, can_cu chép đúng các `id` trong findings.
+- nhan_dinh: chỉ khi câu hỏi cần so sánh, đánh giá, phân tích; ghi rõ là suy luận.
+- can_them_nguon: lấy từ gaps (và những gì câu hỏi cần mà findings không có).
+- cau_hoi_goi_y: 2-3 câu hỏi tiếp theo.
+Ghi chú không có thông tin thì nói rõ là không tìm thấy trong tài liệu, không đoán."""
+
+WRITER_RETRY_PROMPT = """Bản trước có trích dẫn không hợp lệ: {problems}. Chỉ dùng `id` có \
+trong findings. Viết lại, sửa hoặc bỏ các trích dẫn đó."""

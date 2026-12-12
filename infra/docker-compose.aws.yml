@@ -1,0 +1,17 @@
+# EC2 only: container logs -> CloudWatch Logs (group /phapluat, one stream per container).
+# Needs the instance role from infra/aws/iam-policy.json; locally this driver would fail.
+x-cloudwatch: &cloudwatch
+  driver: awslogs
+  options:
+    awslogs-region: "${AWS_REGION:-ap-southeast-1}"
+    awslogs-group: /phapluat
+    awslogs-create-group: "true"
+    tag: "{{.Name}}"
+
+services:
+  app:
+    logging: *cloudwatch
+  mcp:
+    logging: *cloudwatch
+  caddy:
+    logging: *cloudwatch

@@ -88,3 +88,44 @@ Mỗi mục: quyết định gì, vì sao, đã cân nhắc phương án nào. �
 ## D-019 · Tìm kiếm: câu hỏi có "Điều N" thì lấy đúng Điều đó trước
 - **Quyết định:** `search_documents` thấy "Điều N" trong câu hỏi thì lấy thẳng Điều N của mỗi văn bản luật (có số hiệu) trong phạm vi tìm, gắn `score = 1.0`, `khop_so_dieu = true`, đặt lên đầu rồi mới tới kết quả vector (bỏ trùng, vẫn giới hạn k).
 - **Vì sao:** embedding không phân biệt tốt số Điều. Chạy cả bộ, D6 ("Điều 9 có bị sửa không?") không ra Điều 9. Tra theo metadata `path` thì rẻ và chắc chắn. Đổi lại: nếu nhiều văn bản cùng có Điều N, sẽ có vài kết quả thừa, và agent tự chọn theo tên văn bản.
+
+## D-020 · Streamlit: `st.navigation`, checkpointer trong RAM + nạp lại lịch sử từ MongoDB
+- **Trang:** dùng `st.navigation` (trang nằm trong `app/views/`) thay thư mục `pages/`, để sidebar chung (lịch sử, văn bản, cài đặt agent) chỉ viết một lần và trang nào cũng có.
+- **Nhớ ngữ cảnh khi hỏi nối tiếp:** checkpointer `InMemorySaver` dùng chung cho mọi biến thể graph (đổi top-k không mất ngữ cảnh), key là `thread_id` của cuộc chat. Khi checkpointer không còn nhớ thread (app khởi động lại, mở cuộc chat cũ), `ChatTurn` nạp lại các câu hỏi + phần tóm tắt câu trả lời từ collection `conversations`. Không thêm gói `langgraph-checkpoint-mongodb`: đỡ một dependency và một collection lớn (checkpoint lưu cả kết quả tool).
+- **Đánh đổi:** trong cùng một phiên, câu hỏi nối tiếp gửi lại cả kết quả tool của các lượt trước (tốn token hơn); sau khi khởi động lại thì chỉ còn câu hỏi + tóm tắt.
+- **Điền sẵn câu hỏi:** `st.chat_input` không điền giá trị từ code được, nên câu gợi ý từ trang Tài liệu hiện trong ô soạn sẵn (`st.text_area` + Gửi/Huỷ) phía trên ô chat. Câu gợi ý trong khung chat thì bấm là gửi luôn, đúng như card yêu cầu.
+- **Fusion / Multi-agent:** đã có nút trên sidebar nhưng Sprint 4 mới nối vào; tạm thời luôn chạy Single agent, top-k chạy thật.
+
+## D-021 · Fusion RAG nằm trong `search_documents`, gộp bằng RRF (k = 60)
+- **Quyết định:** bật Fusion thì mỗi lần search: LLM viết lại câu hỏi thành 4 câu dùng từ pháp lý (`FUSION_VARIANTS`), embed cả 5 câu trong **một** lần gọi API, tìm song song (`asyncio.gather` + `to_thread`, vì pymongo là sync), gộp bằng Reciprocal Rank Fusion: điểm = Σ 1/(60 + hạng). Kết quả trả về kèm `bien_the` để UI hiện các câu viết lại.
+- **Vì sao:** đây là workflow cố định, không phải agent: agent vẫn chỉ thấy 1 tool. RRF chỉ dùng thứ hạng nên không cần chuẩn hoá điểm giữa các câu; đoạn được nhiều câu cùng tìm ra sẽ lên đầu. 60 là hằng số trong bài báo gốc (Cormack và cộng sự, 2009).
+- **Đánh đổi:** mỗi lần search tốn thêm 1 lần gọi LLM (vài trăm token) và khoảng 1 giây. Viết lại lỗi thì quay về tìm bằng câu gốc. Câu hỏi có "Điều N" vẫn được tra thẳng như cũ (D-019).
+- **Đo thật** ("Bị bắt OT quá nhiều thì sao?"): bật hay tắt đều ra Điều 107 đứng đầu, token gần như bằng nhau. Lý do: agent đã tự viết câu tìm bằng từ pháp lý trước khi gọi tool, nên Fusion có ích nhất khi câu tìm còn là văn nói, hoặc khi tool được gọi thẳng (MCP, script). Khi vấn đáp, nói rõ: đây là bổ trợ cho độ phủ, không phải phép màu.
+- **Sửa kèm:** tool `search_documents` trước đây khai báo `k = 5` nên luôn ghi đè top-k người dùng chọn; nay `k` để trống thì lấy theo slider.
+
+## D-022 · MCP server: dùng lại 4 tool LangChain, agent chỉ được đọc
+- **Quyết định:** `mcp_server/server.py` (FastMCP, streamable HTTP, cổng 8000) đăng ký 4 tool bằng `to_fastmcp(make_tools(service))` của langchain-mcp-adapters, nên docstring tiếng Việt chỉ có một nguồn. Thêm `ingest_file` (chỉ nhận tên file trong thư mục dữ liệu, bỏ mọi đường dẫn). Phía agent, `MultiServerMCPClient` hỏi server có những tool nào lúc khởi động (`MCP_URL`).
+- **Agent chỉ đọc:** client lọc bỏ `ingest_file`, agent trả lời chỉ có 4 tool tra cứu. Tài liệu có thể chứa câu prompt injection; agent không có tool ghi thì không thể bị lừa ghi vào kho.
+- **Sync wrapper:** tool MCP chỉ có bản async và trả về content block; graph chạy sync (Streamlit) và verify đọc kết quả tool dạng JSON, nên mỗi tool được bọc lại: chạy trên một event loop nền, nối text block thành chuỗi.
+- **Chưa làm hết:** card yêu cầu "chỉ MCP server được đọc/ghi MongoDB". Hiện ở chế độ MCP, tool của agent đi qua MCP, nhưng app vẫn đọc MongoDB cho lịch sử chat, mục lục, inspector và bước verify (kiểm id có trong DB). Muốn tách hẳn thì phải đưa thêm các thao tác đó thành tool MCP: để người dùng quyết.
+- **Fusion ở chế độ MCP:** do server quyết định (`FUSION_RAG`), toggle trên UI bị khoá.
+
+## D-023 · Multi-agent: graph là người quản lý, Writer chỉ thấy ResearchNotes
+- **Quyết định:** `researcher ⇄ tools → notes → writer → verify`, không có LLM supervisor. Researcher là ReAct có tool; node `notes` tổng hợp thành `ResearchNotes {findings[{noi_dung, can_cu}], gaps[]}`; đây là bàn giao (event `handoff`, UI hiện JSON). Writer không có tool, chỉ nhận câu hỏi + ResearchNotes, không thấy kết quả tool thô. Verify như D-016; sai thì trả Writer viết lại 1 lần.
+- **Vì sao:** tách "tìm" và "viết" giúp kiểm được Writer có bịa không (chỉ được dùng id trong notes), và giao diện chia rõ 3 khung. Đổi lại tốn thêm 1 lần gọi LLM so với single agent (notes + writer thay cho answer).
+- **Checkpoint riêng theo chế độ:** state hai graph khác nhau, nên chế độ multi dùng `thread_id:multi`; đổi chế độ giữa chừng thì nạp lại lịch sử từ `conversations` (D-020).
+
+## D-024 · Deploy: Caddy + overlay compose, secrets từ SSM vào RAM, file gốc đồng bộ S3
+- **Compose 3 lớp:** `compose.yaml` (local: app 8501, MCP 8000 để demo) + `infra/docker-compose.prod.yml` (Caddy HTTPS ở 443, app và MCP không mở cổng, app lấy tool qua `http://mcp:8000/mcp`) + `infra/docker-compose.aws.yml` (log `awslogs` lên CloudWatch, chỉ dùng trên EC2). Bản production chạy thử được ngay trên máy dev (`https://localhost`).
+- **Caddy** thay Nginx: tự xin và gia hạn chứng chỉ Let's Encrypt, proxy websocket của Streamlit mà không cần cấu hình thêm. Chưa có tên miền thì dùng `<ip>.sslip.io`.
+- **Secrets:** EC2 đọc `/phapluat/*` trong SSM bằng IAM role, ghi vào `/run/phapluat/app.env` (tmpfs, quyền 600) lúc khởi động; compose nhận file qua `ENV_FILE`. Không có khoá nào nằm trên đĩa hay trong image.
+- **File gốc:** `data/raw` là thư mục trên máy (thay container không mất), đồng bộ S3 lúc khởi động và mỗi 5 phút bằng systemd timer, bằng AWS CLI trên máy chứ không thêm boto3 vào app.
+- **Đánh đổi:** một EC2, không tự mở rộng; file upload trong 5 phút cuối có thể mất nếu máy chết đột ngột. Đủ cho bản demo online; demo chính vẫn chạy local.
+
+## D-025 · CI/CD: GitHub Actions → OIDC → SSM Run Command, deploy bằng `git checkout` trên EC2
+- **Quyết định:** `.github/workflows/ci.yml` chạy `ruff` + `pytest` cho mọi pull request và push lên `main`. Push lên `main` mà test qua thì job `deploy` lấy quyền AWS qua OIDC, gửi SSM Run Command cho EC2 chạy `infra/aws/deploy.sh <sha>`: checkout đúng commit đã test, đọc lại secrets từ SSM, `docker compose up -d --build`, chờ container `app` healthy. Không healthy thì checkout lại commit cũ, dựng lại, job đỏ. Cuối job gọi `https://<SITE_URL>/_stcore/health` từ bên ngoài.
+- **Vì sao OIDC + SSM thay SSH:** GitHub không giữ khoá nào (không access key, không SSH key), cổng 22 đóng được; role của GitHub chỉ được `ssm:SendCommand` tới đúng một instance và chỉ nhận được từ environment `production` của repo này (environment giới hạn nhánh `main`).
+- **Vì sao build trên EC2 thay vì đẩy image lên registry:** không phải quản thêm ECR/GHCR và quyền pull. Đổi lại mỗi lần deploy mất 1–3 phút build trên t3.small; image build trong lúc container cũ vẫn phục vụ, nên chỉ gián đoạn vài giây lúc thay container. Không gọi `systemctl restart` vì unit đó `down` trước rồi mới build (gián đoạn cả lúc build).
+- **An toàn:** máy chạy `deploy.sh` của chính commit được deploy (sửa script là có hiệu lực ngay), chỉ nhận sha đã nằm trên `origin/main`, từ chối khi thư mục trên máy có sửa tay. Hai lần deploy không chạy chồng nhau (`concurrency`, không huỷ giữa chừng). Ai push được lên `main` là deploy được: nên bật branch protection bắt buộc check `test`.
+- **Đã kiểm:** actionlint và shellcheck sạch; `tests/test_infra.py` chạy `deploy.sh` thật với git, docker/systemctl/aws giả (rollback, sha lạ, sha sai dạng); bộ test chạy được trong container `python:3.12` sạch, không `.env`, không `data/` (115 qua, 14 bỏ qua vì cần file thật). Phần AWS thật chưa chạy được cho tới khi có EC2 và role.
+- **Sửa kèm:** `COMPOSE_FILES` trong `/etc/default/phapluat` nay có ngoặc kép; `deploy.sh` đọc file đó theo kiểu systemd thay vì `source`.

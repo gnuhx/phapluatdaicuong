@@ -1,0 +1,117 @@
+"""Chat: question -> live agent steps in st.status -> 3-part answer with citations."""
+
+from __future__ import annotations
+
+import random
+import uuid
+
+import streamlit as st
+
+from app import render
+from app.common import ask, get_agent, get_repo, get_store, options, settings
+from src.agents.presenter import meta_line, suggestion_tiers
+from src.agents.session import ChatTurn
+from src.llm.factory import MissingConfig
+
+WELCOME_SUGGESTIONS = 6
+
+
+def welcome() -> None:
+    st.markdown("### ⚖️ Trợ lý văn bản pháp luật")
+    st.markdown("Hỏi về các văn bản trong kho. Agent tự tra cứu, trích dẫn Điều/Khoản và "
+                "hiện từng bước suy luận. Chọn một câu gợi ý hoặc gõ câu hỏi ở ô bên dưới.")
+    repo = get_repo()
+    try:
+        pool = repo.all_suggestions() if repo else []
+    except Exception:
+        pool = []
+    if not pool:
+        st.caption("Chưa có câu gợi ý: nạp tài liệu ở trang 📂 Tài liệu.")
+        return
+    # Mix tiers and documents, stable within a session so buttons do not jump around.
+    rng = random.Random(st.session_state.setdefault("welcome_seed", random.random()))
+    tiers = suggestion_tiers(pool)
+    picked = []
+    for questions in tiers.values():
+        picked += rng.sample(questions, min(2, len(questions)))
+    cols = st.columns(2)
+    for i, q in enumerate(picked[:WELCOME_SUGGESTIONS]):
+        cols[i % 2].button(q, key=f"welcome|{i}", on_click=ask, args=(q,), width="stretch")
+
+
+def composer_draft() -> str | None:
+    """A question prefilled from the Tài liệu page: editable before it is sent."""
+    draft = st.session_state.draft
+    if not draft:
+        return None
+    with st.container(border=True):
+        text = st.text_area("Câu hỏi soạn sẵn (sửa rồi gửi)", draft, key="draft_text")
+        send, cancel = st.columns([1, 1])
+        if send.button("Gửi", type="primary", width="stretch"):
+            st.session_state.draft = None
+            return text.strip() or None
+        if cancel.button("Huỷ", width="stretch"):
+            st.session_state.draft = None
+            st.rerun()
+    return None
+
+
+def run(question: str) -> None:
+    store = get_store()
+    if st.session_state.thread_id is None:
+        st.session_state.thread_id = uuid.uuid4().hex
+    opts = options()
+    try:
+        graph = get_agent(opts.mode, opts.fusion, opts.k)
+    except MissingConfig as exc:
+        st.error(f"{exc} Điền theo .env.example rồi chạy lại.")
+        return
+    except Exception as exc:  # e.g. MCP server not reachable
+        st.error(f"Không khởi tạo được agent ({type(exc).__name__}: {exc}). "
+                 + (f"Kiểm tra MCP server ở {settings.mcp_url}." if settings.mcp_url else ""))
+        return
+    with st.chat_message("user"):
+        st.markdown(question)
+    with st.chat_message("assistant"):
+        turn = ChatTurn(graph, store, st.session_state.thread_id, question, opts)
+        with st.status("Đang suy luận…", expanded=True) as status:
+            draw = render.StepWriter()
+            for ev in turn:
+                if ev.type != "answer":
+                    draw(ev.to_dict())
+            meta = turn.message["meta"]
+            failed = turn.message["answer"] is None
+            status.update(label=f"Quá trình suy luận · {meta_line(meta)}",
+                          state="error" if failed else "complete", expanded=False)
+    st.session_state.session_tokens += meta["tok"]
+    st.rerun()  # redraw from the database: sidebar history, buttons with stable keys
+
+
+store = get_store()
+if store is None:
+    st.error("Chưa kết nối MongoDB (thiếu MONGODB_URI trong .env). Trang Tài liệu vẫn xem "
+             "trước chunk được.")
+    st.stop()
+
+conversation = store.get(st.session_state.thread_id) if st.session_state.thread_id else None
+messages = (conversation or {}).get("messages", [])
+if conversation:
+    st.subheader(conversation["title"])
+else:
+    welcome()
+
+for i, msg in enumerate(messages):
+    with st.chat_message(msg["role"]):
+        if msg["role"] == "user":
+            st.markdown(msg["text"])
+        else:
+            render.assistant_message(msg, key=f"{st.session_state.thread_id}|{i}")
+
+question = composer_draft()
+typed = st.chat_input("Nhập câu hỏi về văn bản pháp luật…")
+pending, st.session_state.pending = st.session_state.pending, None
+question = question or typed or pending
+if question:
+    run(question)
+
+st.caption(f"Model {settings.chat_model} · thông tin tham khảo, không thay tư vấn luật sư.")

@@ -38,18 +38,8 @@ def build_researcher(llm: BaseChatModel, tools: list[BaseTool], repo: VectorRepo
         reply = model.invoke([SystemMessage(SYSTEM_PROMPT), *state["messages"]])
         return {"messages": [reply]}
 
-    def after_agent(state: ResearchState) -> str:
-        last = state["messages"][-1]
-        if not getattr(last, "tool_calls", None):
-            return "answer"
-        rounds = sum(1 for m in current_turn(state["messages"])
-                     if isinstance(m, AIMessage) and m.tool_calls)
-        return "tools" if rounds <= MAX_TOOL_ROUNDS else "answer"
-
     def answer(state: ResearchState) -> dict:
-        messages = [m for m in state["messages"]]
-        if getattr(messages[-1], "tool_calls", None):
-            messages = messages[:-1]  # tool cap hit: unanswered tool calls are invalid input
+        messages = without_pending_calls(state["messages"])
         prompt = ANSWER_PROMPT
         if state.get("feedback"):
             prompt += "\n\n" + state["feedback"]
@@ -79,17 +69,40 @@ def build_researcher(llm: BaseChatModel, tools: list[BaseTool], repo: VectorRepo
     graph.add_node("answer", answer)
     graph.add_node("verify", verify)
     graph.add_edge(START, "agent")
-    graph.add_conditional_edges("agent", after_agent, ["tools", "answer"])
+    graph.add_conditional_edges("agent", route_after_agent("answer"), ["tools", "answer"])
     graph.add_edge("tools", "agent")
     graph.add_edge("answer", "verify")
     graph.add_conditional_edges("verify", after_verify, ["answer", END])
     return graph.compile(checkpointer=checkpointer)
 
 
-def new_turn(question: str) -> dict:
-    """Input for one user question (resets per-turn fields when a checkpointer is used)."""
-    return {"messages": [HumanMessage(question)], "draft": None, "answer": None,
-            "attempts": 0, "feedback": None, "usage": None}
+def route_after_agent(done: str):
+    """agent -> tools while it calls tools (at most MAX_TOOL_ROUNDS rounds), else -> done."""
+
+    def route(state) -> str:
+        last = state["messages"][-1]
+        if not getattr(last, "tool_calls", None):
+            return done
+        rounds = sum(1 for m in current_turn(state["messages"])
+                     if isinstance(m, AIMessage) and m.tool_calls)
+        return "tools" if rounds <= MAX_TOOL_ROUNDS else done
+
+    return route
+
+
+def without_pending_calls(messages: list) -> list:
+    """Tool cap hit: a trailing message with unanswered tool calls is invalid model input."""
+    return messages[:-1] if getattr(messages[-1], "tool_calls", None) else list(messages)
+
+
+def new_turn(question: str, history: list | None = None) -> dict:
+    """Input for one user question (resets per-turn fields when a checkpointer is used).
+
+    `history` seeds earlier turns (question + short answer) when the checkpointer has no
+    state for this thread, e.g. a conversation reopened after the app restarted.
+    """
+    return {"messages": [*(history or []), HumanMessage(question)], "draft": None,
+            "answer": None, "attempts": 0, "feedback": None, "usage": None}
 
 
 def _fallback(messages) -> AnswerDraft:
@@ -100,15 +113,9 @@ def _fallback(messages) -> AnswerDraft:
                        nhan_dinh=[], can_them_nguon=[], cau_hoi_goi_y=[])
 
 
-def build_default_researcher(settings: Settings, checkpointer: BaseCheckpointSaver | None = None):
-    """Wire the real adapters (OpenAI + MongoDB). Raises MissingConfig if .env is incomplete."""
-    from src.ingestion.embedder import BatchEmbedder
-    from src.llm.factory import get_embeddings, get_llm
-    from src.retrieval.mongo_repository import MongoVectorRepository
-    from src.tools.document_service import DocumentService
-    from src.tools.langchain_tools import make_tools
+def build_default_researcher(settings: Settings, checkpointer: BaseCheckpointSaver | None = None,
+                             repo: VectorRepository | None = None, k: int | None = None):
+    """Single agent on the real adapters (kept for scripts); see src.agents.wiring."""
+    from src.agents.wiring import build_agent
 
-    repo = MongoVectorRepository.connect(settings)
-    embedder = BatchEmbedder(get_embeddings(settings), settings.embed_batch_size)
-    service = DocumentService(repo, embedder, settings.top_k)
-    return build_researcher(get_llm(settings), make_tools(service), repo, checkpointer)
+    return build_agent(settings, "single", k=k, repo=repo, checkpointer=checkpointer)

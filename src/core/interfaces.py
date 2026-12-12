@@ -27,6 +27,20 @@ class VectorRepository(Protocol):
     def list_documents(self) -> list[dict[str, Any]]: ...
 
 
+class ConversationStore(Protocol):
+    """Chat history (collection `conversations`): one record per thread."""
+
+    def create(self, thread_id: str, title: str) -> None: ...
+
+    def append(self, thread_id: str, message: dict[str, Any]) -> None: ...
+
+    def get(self, thread_id: str) -> dict[str, Any] | None: ...
+
+    def recent(self, limit: int = 30) -> list[dict[str, Any]]: ...
+
+    def delete(self, thread_id: str) -> None: ...
+
+
 class ChunkRepository(Protocol):
     """Write side used by the ingest pipeline."""
 

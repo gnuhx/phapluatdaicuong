@@ -1,48 +1,174 @@
+"""Streamlit pages driven by AppTest with fake adapters (no OpenAI, no MongoDB, no .env)."""
+
+import importlib
+
 import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from src.config.settings import ROOT, get_settings
-from src.retrieval.mongo_repository import MongoVectorRepository
-from tests.conftest import FakeRepo, raw_file
+from src.config.settings import ROOT, Settings
+from src.tools.document_service import DocumentService
+from tests.conftest import FakeConversationStore, FakeEmbedder, FakeRepo, raw_file
+from tests.test_agent import BLHS, K1, ScriptedModel, ai, call, chunk, draft
 
-PAGE = str(ROOT / "app/pages/1_Tai_lieu.py")
-
-
-@pytest.fixture(autouse=True)
-def no_real_services(monkeypatch):
-    """The page reads .env through get_settings(): blank the keys so nothing real is called."""
-    monkeypatch.setenv("MONGODB_URI", "")
-    monkeypatch.setenv("OPENAI_API_KEY", "")
-    get_settings.cache_clear()
-    st.cache_resource.clear()
-    yield
-    get_settings.cache_clear()
-    st.cache_resource.clear()
+APP = str(ROOT / "app" / "streamlit_app.py")
 
 
-def test_documents_page_preview_flow():
+class UiRepo(FakeRepo):
+    def get_document(self, source):
+        row = self.doc_rows.get(source)
+        return {"source": source, **row} if row else None
+
+    def all_suggestions(self):
+        return [{**s, "source": src} for src, d in self.doc_rows.items()
+                for s in d.get("suggestions", [])]
+
+    def list_chunks(self, source):
+        return [c for c in self.chunks.values() if c.metadata["source"] == source]
+
+
+@pytest.fixture
+def ui(monkeypatch):
+    monkeypatch.setattr("src.config.settings.get_settings", lambda: Settings(_env_file=None))
+    common = importlib.import_module("app.common")
+    repo = UiRepo()
+    for c in [chunk(K1, ["Chương V", "Điều 12", "Khoản 1"], "1. Người từ đủ 16 tuổi trở lên"),
+              chunk(f"{BLHS}::D20", ["Chương V", "Điều 20"], "Điều 20. Sự kiện bất ngờ")]:
+        repo.chunks[c.id] = c
+    repo.doc_rows = {"blhs.pdf": {
+        "so_hieu": BLHS, "ten": "BỘ LUẬT HÌNH SỰ 2015", "loai_van_ban": "BỘ LUẬT", "so_chunk": 2,
+        "muc_luc": [{"label": "Điều 12", "title": "Tuổi chịu TNHS", "chuong": "Chương V",
+                     "chunk_id": K1}],
+        "suggestions": [{"tier": "tra_cuu", "question": "Bao nhiêu tuổi chịu TNHS?"},
+                        {"tier": "phan_tich", "question": "Tác động tới người chưa thành niên?"}],
+    }}
+    store = FakeConversationStore()
+    model = ScriptedModel(
+        replies=[ai("Tìm tuổi.", call("search_documents", query="tuổi")), ai("Đủ.")],
+        drafts=[draft(("Người từ đủ 16 tuổi chịu TNHS", [K1]), nhan_dinh=["Nhận định thử"])
+                for _ in range(3)])
+
+    def agent(mode, fusion, k):
+        from src.agents.multi_agent import build_multi_agent
+        from src.agents.single_agent import build_researcher
+        from src.tools.langchain_tools import make_tools
+
+        built.append((mode, fusion, k))
+        tools = make_tools(DocumentService(repo, FakeEmbedder(), k))
+        build = build_multi_agent if mode == "multi" else build_researcher
+        return build(model, tools, repo, common.get_checkpointer())
+
+    built = []
+    repo.built = built  # graphs the app asked for: (mode, fusion, k)
+
+    monkeypatch.setattr(common, "settings", Settings(_env_file=None))
+    monkeypatch.setattr(common, "get_repo", lambda: repo)
+    monkeypatch.setattr(common, "get_store", lambda: store)
+    monkeypatch.setattr(common, "get_agent", agent)
+    monkeypatch.setattr(common, "get_service", lambda: DocumentService(repo, FakeEmbedder()))
+    st.cache_data.clear()
+    return repo, store, model
+
+
+def texts(at):
+    return " ".join(m.value for m in at.markdown)
+
+
+def test_empty_chat_shows_suggestions_and_sidebar(ui):
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    assert not at.exception
+    labels = [b.label for b in at.button]
+    assert "Bao nhiêu tuổi chịu TNHS?" in labels and "➕ Cuộc chat mới" in labels
+    assert any("100/2015/QH13" in c.value for c in at.sidebar.caption)
+    assert at.sidebar.slider[0].value == 5
+
+
+def test_question_runs_agent_shows_steps_answer_and_saves(ui):
+    repo, store, _ = ui
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.chat_input[0].set_value("Bao nhiêu tuổi chịu TNHS?").run()
+    assert not at.exception
+
+    (conv,) = store.rows.values()
+    assert [m["role"] for m in conv["messages"]] == ["user", "assistant"]
+    page = texts(at)
+    assert "Theo văn bản" in page and "Người từ đủ 16 tuổi chịu TNHS [1]" in page
+    assert any("Nhận định" in i.value for i in at.info)
+    assert not at.warning  # empty "Cần thêm nguồn" block is hidden
+    assert [e.label for e in at.expander] == ["[1] Điều 12 khoản 1 · 100/2015/QH13"]
+    assert at.status[0].label.startswith("Quá trình suy luận · 3 lần gọi LLM · 1 lần gọi tool")
+    assert any(b.label == f"💬 {conv['title']}" for b in at.sidebar.button)  # history
+
+
+def test_follow_up_button_asks_in_same_thread(ui):
+    _, store, _ = ui
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.chat_input[0].set_value("Câu 1?").run()
+    next(b for b in at.button if b.label == "Người 15 tuổi thì sao?").click().run()
+    assert not at.exception
+    (conv,) = store.rows.values()
+    assert [m.get("text") for m in conv["messages"] if m["role"] == "user"] == \
+        ["Câu 1?", "Người 15 tuổi thì sao?"]
+
+
+def test_delete_and_new_chat(ui):
+    _, store, _ = ui
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.chat_input[0].set_value("Câu 1?").run()
+    next(b for b in at.sidebar.button if b.label.startswith("🗑")).click().run()
+    assert not store.rows and not at.exception
+    assert "Bao nhiêu tuổi chịu TNHS?" in [b.label for b in at.button]  # welcome again
+
+
+def test_documents_page_toc_and_suggestion_prefills_chat(ui):
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.switch_page("views/documents.py").run()
+    assert not at.exception
+    assert [e.label for e in at.expander][0] == "Chương V (1)"
+    assert any(b.label == "Điều 12 · Tuổi chịu TNHS" for b in at.button)
+    tabs = [t.label for t in at.tabs]
+    assert {"📚 Mục lục & câu gợi ý", "⬆️ Nạp tài liệu", "Tra cứu", "Giải thích",
+            "Phân tích"} <= set(tabs)
+    next(b for b in at.button if b.label == "Tác động tới người chưa thành niên?").click().run()
+    assert not at.exception
+    assert at.text_area[0].value == "Tác động tới người chưa thành niên?"  # editable draft
+
+
+def test_inspector_lists_chunks_and_filters(ui):
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.switch_page("views/inspector.py").run()
+    assert not at.exception
+    assert len(at.dataframe[0].value) == 2
+    at.text_input[0].set_value("điều 20").run()
+    assert list(at.dataframe[0].value["id"]) == [f"{BLHS}::D20"]
+
+
+def documents_page():
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    at.switch_page("views/documents.py").run()
+    return at
+
+
+def test_upload_tab_preview_flow(ui):
     raw_file("company_faq.txt")
-    at = AppTest.from_file(PAGE, default_timeout=60).run()
+    at = documents_page()
     assert not at.exception
-    at.selectbox[0].select("company_faq.txt")
+    next(s for s in at.selectbox if s.label == "Hoặc chọn file đã có").select("company_faq.txt")
     at.run()
-    at.button[0].click().run()
+    next(b for b in at.button if b.label == "Bắt đầu").click().run()
     assert not at.exception
-    assert "①" in at.markdown[0].value or any("①" in m.value for m in at.markdown)
-    auto = next(b for b in at.button if "Tự duyệt" in b.label)
-    auto.click().run()
+    assert any("①" in m.value for m in at.markdown)
+    next(b for b in at.button if "Tự duyệt" in b.label).click().run()
     assert not at.exception
     assert "Xem trước" in at.success[0].value
 
 
-def test_pending_groups_can_be_approved_or_rejected(monkeypatch):
-    repo = FakeRepo()
+def test_pending_groups_can_be_approved_or_rejected(ui):
+    repo, _, _ = ui
     repo.taxonomy["BỘ LUẬT"] = ["Người phạm tội"]
     repo.add_pending_groups("BỘ LUẬT", ["Người lao động", "Người nghỉ phép"], "labor.md")
-    monkeypatch.setattr(MongoVectorRepository, "connect", classmethod(lambda cls, s: repo))
 
-    at = AppTest.from_file(PAGE, default_timeout=60).run()
+    at = documents_page()
     assert not at.exception
     assert any("Nhóm mới cần duyệt (2)" in e.label for e in at.expander)
     next(b for b in at.button if b.key == "ok|BỘ LUẬT|Người lao động").click().run()
@@ -51,4 +177,34 @@ def test_pending_groups_can_be_approved_or_rejected(monkeypatch):
     assert repo.taxonomy["BỘ LUẬT"] == ["Người phạm tội", "Người lao động"]
     assert repo.pending == []
     assert [r["approved"] for r in repo.reviews] == [True, False]
-    assert not at.expander  # queue empty: the box disappears
+    assert not any("Nhóm mới cần duyệt" in e.label for e in at.expander)  # queue empty
+
+
+def test_multi_agent_mode_shows_three_boxes_and_handoff_json(ui):
+    from src.agents.contracts import Finding, ResearchNotes
+
+    repo, store, model = ui
+    model.drafts = [ResearchNotes(findings=[Finding(noi_dung="Từ đủ 16 tuổi", can_cu=[K1])],
+                                  gaps=[]),
+                    draft(("Người từ đủ 16 tuổi chịu TNHS", [K1]))]
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.sidebar.radio[0].set_value("multi").run()
+    at.chat_input[0].set_value("Bao nhiêu tuổi?").run()
+    assert not at.exception
+    assert repo.built[-1] == ("multi", False, 5)
+    page = texts(at)
+    for title in ("🔎 Researcher", "📋 Bàn giao (ResearchNotes)", "✍️ Writer"):
+        assert title in page
+    assert at.json  # the handoff JSON
+    (conv,) = store.rows.values()
+    assert conv["messages"][1]["meta"]["mode"] == "multi"
+
+
+def test_fusion_toggle_and_top_k_reach_the_agent(ui):
+    repo, _, _ = ui
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.sidebar.toggle[0].set_value(True).run()
+    at.sidebar.slider[0].set_value(8).run()
+    at.chat_input[0].set_value("Câu?").run()
+    assert not at.exception
+    assert repo.built[-1] == ("single", True, 8)
