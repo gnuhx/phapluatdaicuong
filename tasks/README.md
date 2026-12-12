@@ -41,3 +41,9 @@ Status: `Todo`, `InProgress`, `Blocked` (chờ người dùng), `Review` (xong c
 | S4-02 | InProgress | [Bonus B – MCP server cho bộ tool](InProgress_Mcp_McpServer_S4-02_FastMcpChoBoTool.md) |
 | S4-03 | Review | [Bonus C – Multi-agent: Researcher → Writer → Verify](Review_Agents_MultiAgent_S4-03_ResearcherWriterVerify.md) |
 | S4-04 | Todo | [(Tuỳ chọn) So sánh 2 cấu hình model trên cùng bộ test](Todo_Eval_ModelCompare_S4-04_SoSanhHaiCauHinhModel.md) |
+| S5-01 | Review | [Docker hoá: Streamlit app + MCP server + docker-compose](Review_Infra_DockerProd_S5-01_StreamlitMcpCaddyCompose.md) |
+| S5-02 | Blocked | [Deploy lên EC2 (Streamlit + MCP server)](Blocked_Infra_Ec2Deploy_S5-02_DeployLenEc2.md) |
+| S5-03 | Blocked | [Secrets, S3 lưu file gốc, CloudWatch log](Blocked_Infra_SecretsS3Logs_S5-03_SsmS3CloudWatch.md) |
+| S5-04 | InProgress | [Kịch bản demo 7 bước + video dự phòng](InProgress_Demo_DemoScript_S5-04_KichBan7BuocVaVideo.md) |
+| S5-05 | Review | [Ôn vấn đáp + tài liệu kiến trúc](Review_Docs_VanDap_S5-05_OnVanDapVaKienTruc.md) |
+| S5-06 | Review | [CI/CD: push lên main → test → tự deploy EC2](Review_Infra_CiCd_S5-06_GithubActionsAutoDeploy.md) |

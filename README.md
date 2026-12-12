@@ -16,6 +16,9 @@ docker compose logs -f app                    # xem log
 docker compose down                           # dừng
 ```
 
+Bản production (Caddy HTTPS, MCP chỉ mạng nội bộ), chạy thử ngay trên máy: `docker compose -f compose.yaml -f infra/docker-compose.prod.yml up -d --build` rồi mở https://localhost.
+Deploy EC2 (SSM, S3, CloudWatch) và CI/CD (push lên `main` là test rồi tự deploy, [.github/workflows/ci.yml](.github/workflows/ci.yml)): xem [infra/aws/README.md](infra/aws/README.md). Kịch bản demo: [docs/demo-script.md](docs/demo-script.md) · ôn vấn đáp: [docs/van-dap.md](docs/van-dap.md).
+
 Compose không chạy MongoDB: app kết nối Mongo ở xa (Atlas) bằng `MONGODB_URI` trong `.env` (xem D-012).
 Nếu Atlas bật IP access list, thêm IP của máy chạy Docker.
 Tài liệu đặt trong `data/raw/` được mount vào container.

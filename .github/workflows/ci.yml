@@ -1,0 +1,67 @@
+# CI on every pull request and push to main; CD (deploy to EC2) after a green push to main.
+# Deploy is skipped until the repo variables exist (see infra/aws/README.md, "CI/CD"):
+#   AWS_ROLE_ARN, EC2_INSTANCE_ID, AWS_REGION (optional), SITE_URL (optional)
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:  # re-deploy the current main by hand
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"  # same as the Docker image
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: pip install ".[dev]"
+      - name: Lint
+        run: ruff check .
+      - name: Test (mocked, no OpenAI or MongoDB)
+        run: pytest -q
+
+  deploy:
+    needs: test
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      && vars.EC2_INSTANCE_ID != '' && vars.AWS_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false  # never stop a deploy halfway; the next one waits
+    permissions:
+      contents: read
+      id-token: write  # OIDC: short-lived AWS credentials, no access keys stored in GitHub
+    environment:
+      name: production
+      url: ${{ vars.SITE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-southeast-1' }}
+      - name: Deploy on EC2 (SSM Run Command)
+        env:
+          INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+        run: infra/aws/trigger-deploy.sh "$GITHUB_SHA"
+      - name: Public health check
+        if: vars.SITE_URL != ''
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: curl -fsS --retry 10 --retry-delay 6 --retry-all-errors "$SITE_URL/_stcore/health"

@@ -1,0 +1,34 @@
+# Production overlay: HTTPS through Caddy, nothing else reachable from outside.
+#   docker compose -f compose.yaml -f infra/docker-compose.prod.yml up -d --build
+# Locally this serves https://localhost (Caddy's own CA); on EC2 set SITE_ADDRESS to the domain.
+# Add infra/docker-compose.aws.yml as a third -f on EC2 to ship logs to CloudWatch.
+
+services:
+  app:
+    ports: !reset []          # only Caddy reaches Streamlit
+    environment:
+      MCP_URL: http://mcp:8000/mcp   # the agent gets its tools from the MCP container
+
+  mcp:
+    ports: !reset []          # internal network only
+
+  caddy:
+    image: caddy:2-alpine
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_ADDRESS: "${SITE_ADDRESS:-localhost}"
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro   # paths are relative to the repo root
+      - caddy_data:/data        # certificates survive restarts (Let's Encrypt rate limits)
+      - caddy_config:/config
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

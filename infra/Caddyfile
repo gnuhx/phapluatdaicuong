@@ -1,0 +1,9 @@
+# HTTPS reverse proxy in front of Streamlit (production overlay only).
+# SITE_ADDRESS: a domain (e.g. luat.example.com) -> Let's Encrypt certificate;
+#               "localhost" (default) -> Caddy's local CA, for trying it on your machine;
+#               ":80" -> plain HTTP on the Elastic IP when there is no domain yet.
+{$SITE_ADDRESS:localhost} {
+	encode gzip
+	# Streamlit talks over a websocket (/_stcore/stream); Caddy proxies upgrades as-is.
+	reverse_proxy app:8501
+}

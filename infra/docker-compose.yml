@@ -8,7 +8,8 @@ x-app: &app
     target: base
   image: phapluat-app:latest
   env_file:
-    - path: ../.env
+    # Local: ../.env. EC2: ENV_FILE=/run/phapluat/app.env, written from SSM at boot (RAM only).
+    - path: ${ENV_FILE:-../.env}
       required: false
   user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
   volumes:
