@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from src.config.settings import Settings
-from src.core.interfaces import ChunkRepository, Embedder
+from src.core.interfaces import DocumentCatalog, Embedder, Stores
 from src.core.models import DocumentMeta, IngestResult, PreparedDocument
 from src.ingestion import cleaner
 from src.ingestion.chunkers import FallbackChunker, LegalChunker, TableChunker, is_legal
@@ -126,8 +126,8 @@ def _toc(chunks) -> list[dict[str, str]]:
     return out
 
 
-def is_unchanged(path: Path, repo: ChunkRepository, settings: Settings) -> bool:
-    old = repo.manifest(path.name)
+def is_unchanged(path: Path, catalog: DocumentCatalog, settings: Settings) -> bool:
+    old = catalog.manifest(path.name)
     return bool(old) and (
         old.get("sha256") == file_hash(path)
         and old.get("embed_model") == settings.embed_model
@@ -136,21 +136,21 @@ def is_unchanged(path: Path, repo: ChunkRepository, settings: Settings) -> bool:
     )
 
 
-def ingest(path: Path, repo: ChunkRepository, embedder: Embedder, settings: Settings,
+def ingest(path: Path, stores: Stores, embedder: Embedder, settings: Settings,
            force: bool = False, doc: PreparedDocument | None = None,
            after: Callable[[PreparedDocument], None] | None = None) -> IngestResult:
     """Index one file. Unchanged files cost nothing. `doc` reuses an already reviewed result."""
-    if not force and is_unchanged(path, repo, settings):
+    if not force and is_unchanged(path, stores.catalog, settings):
         return IngestResult(path.name, "skipped")
     doc = doc or prepare(path, settings)
     if not doc.chunks:
         return IngestResult(path.name, "skipped", warnings=[*doc.warnings, "Không có nội dung."])
-    doc = _avoid_collision(doc, repo)
+    doc = _avoid_collision(doc, stores.catalog)
     before = embedder.tokens_used
     # Embed first: if OpenAI fails, the old version in the database is still intact.
     vectors = embedder.embed([c.text for c in doc.chunks])
     tokens = embedder.tokens_used - before
-    repo.replace_document(doc, vectors, {
+    stores.ingest_writer.replace_document(doc, vectors, {
         "sha256": doc.sha256, "embed_model": settings.embed_model,
         "embed_dimensions": settings.embed_dimensions, "pipeline_version": PIPELINE_VERSION,
         "chunks": len(doc.chunks), "tokens": tokens,
@@ -161,10 +161,10 @@ def ingest(path: Path, repo: ChunkRepository, embedder: Embedder, settings: Sett
     return IngestResult(doc.source, "indexed", len(doc.chunks), tokens, doc.warnings)
 
 
-def _avoid_collision(doc: PreparedDocument, repo: ChunkRepository) -> PreparedDocument:
+def _avoid_collision(doc: PreparedDocument, catalog: DocumentCatalog) -> PreparedDocument:
     """Two files may carry the same so_hieu (a law and its summary): keep their ids apart."""
     so_hieu = doc.meta.so_hieu
-    owner = repo.so_hieu_owner(so_hieu) if so_hieu else None
+    owner = catalog.so_hieu_owner(so_hieu) if so_hieu else None
     if not owner or owner == doc.source:
         return doc
     chunks = [replace(c, id=c.id.replace(so_hieu, f"{so_hieu}@{doc.source}", 1))

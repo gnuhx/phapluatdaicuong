@@ -8,30 +8,17 @@ from streamlit.testing.v1 import AppTest
 
 from src.config.settings import ROOT, Settings
 from src.tools.document_service import DocumentService
-from tests.conftest import FakeConversationStore, FakeEmbedder, FakeRepo, raw_file
+from tests.conftest import FakeConversationStore, FakeEmbedder, FakeStores, raw_file
 from tests.test_agent import BLHS, K1, ScriptedModel, ai, call, chunk, draft
 
 APP = str(ROOT / "app" / "streamlit_app.py")
-
-
-class UiRepo(FakeRepo):
-    def get_document(self, source):
-        row = self.doc_rows.get(source)
-        return {"source": source, **row} if row else None
-
-    def all_suggestions(self):
-        return [{**s, "source": src} for src, d in self.doc_rows.items()
-                for s in d.get("suggestions", [])]
-
-    def list_chunks(self, source):
-        return [c for c in self.chunks.values() if c.metadata["source"] == source]
 
 
 @pytest.fixture
 def ui(monkeypatch):
     monkeypatch.setattr("src.config.settings.get_settings", lambda: Settings(_env_file=None))
     common = importlib.import_module("app.common")
-    repo = UiRepo()
+    repo = FakeStores()
     for c in [chunk(K1, ["Chương V", "Điều 12", "Khoản 1"], "1. Người từ đủ 16 tuổi trở lên"),
               chunk(f"{BLHS}::D20", ["Chương V", "Điều 20"], "Điều 20. Sự kiện bất ngờ")]:
         repo.chunks[c.id] = c
@@ -54,21 +41,23 @@ def ui(monkeypatch):
         from src.tools.langchain_tools import make_tools
 
         built.append((mode, fusion, k))
-        tools = make_tools(DocumentService(repo, FakeEmbedder(), k))
+        tools = make_tools(DocumentService(repo.chunk_store, repo.catalog, FakeEmbedder(), k))
         build = build_multi_agent if mode == "multi" else build_researcher
-        return build(model, tools, repo, common.get_checkpointer())
+        return build(model, tools, repo.chunk_store, common.get_checkpointer())
 
     built = []
     repo.built = built  # graphs the app asked for: (mode, fusion, k)
 
     monkeypatch.setattr(common, "settings", Settings(_env_file=None))
-    monkeypatch.setattr(common, "get_repo", lambda: repo)
+    monkeypatch.setattr(common, "get_stores", lambda: repo)
     monkeypatch.setattr(common, "get_store", lambda: store)
     monkeypatch.setattr(common, "get_agent", agent)
-    monkeypatch.setattr(common, "get_service", lambda: DocumentService(repo, FakeEmbedder()))
+    monkeypatch.setattr(common, "get_service",
+                        lambda: DocumentService(repo.chunk_store, repo.catalog, FakeEmbedder()))
     from src.tools.charts import ChartService
 
-    monkeypatch.setattr(common, "get_charts", lambda: ChartService(repo))
+    monkeypatch.setattr(common, "get_charts",
+                        lambda: ChartService(repo.impact_store, repo.chunk_store))
     st.cache_data.clear()
     return repo, store, model
 
@@ -169,7 +158,8 @@ def test_upload_tab_preview_flow(ui):
 def test_pending_groups_can_be_approved_or_rejected(ui):
     repo, _, _ = ui
     repo.taxonomy["BỘ LUẬT"] = ["Người phạm tội"]
-    repo.add_pending_groups("BỘ LUẬT", ["Người lao động", "Người nghỉ phép"], "labor.md")
+    repo.taxonomy_repo.add_pending_groups("BỘ LUẬT", ["Người lao động", "Người nghỉ phép"],
+                                          "labor.md")
 
     at = documents_page()
     assert not at.exception
@@ -217,7 +207,7 @@ def seed_impacts(repo):
     run = {"so_hieu": BLHS, "ten": "BỘ LUẬT HÌNH SỰ 2015", "sha256": "x",
            "groups": ["Người dưới 18 tuổi", "Pháp nhân thương mại"], "columns": ["Chương V"],
            "records": 1, "batches": 1, "downgraded": 0, "at": "2026-12-13T10:00:00"}
-    repo.save_impacts("blhs.pdf", run, [{
+    repo.impact_store.save_impacts("blhs.pdf", run, [{
         "chunk_id": K1, "vi_tri": "Chương V > Điều 12 > Khoản 1",
         "doi_tuong": "Người dưới 18 tuổi", "hang_muc": "Chương V", "tac_dong": "ca_hai",
         "nguon": "van_ban", "trich": "Người từ đủ 16 tuổi trở lên",

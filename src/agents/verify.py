@@ -9,7 +9,7 @@ from typing import Any
 from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
 
 from src.agents.contracts import AnswerDraft, Citation, LegalAnswer
-from src.core.interfaces import VectorRepository
+from src.core.interfaces import ChunkStore
 from src.tools.document_service import excerpt
 
 
@@ -54,9 +54,9 @@ def seen_ids(messages: list[BaseMessage]) -> set[str]:
     return ids
 
 
-def check(draft: AnswerDraft, repo: VectorRepository, seen: set[str]) -> VerifyResult:
+def check(draft: AnswerDraft, chunks: ChunkStore, seen: set[str]) -> VerifyResult:
     cited = list(dict.fromkeys(i for s in draft.theo_van_ban for i in s.can_cu))
-    result = VerifyResult(found={c.id: c for c in repo.get_by_ids(cited)} if cited else {})
+    result = VerifyResult(found={c.id: c for c in chunks.get_by_ids(cited)} if cited else {})
     for i in cited:
         if i not in result.found:
             result.problems[i] = "không có trong cơ sở dữ liệu"

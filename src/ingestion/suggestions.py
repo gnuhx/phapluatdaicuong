@@ -9,7 +9,7 @@ from typing import Any, Literal
 from langchain_core.language_models import BaseChatModel
 from pydantic import BaseModel, Field
 
-from src.core.interfaces import ChunkRepository, Embedder
+from src.core.interfaces import ChunkStore, Embedder
 from src.core.models import PreparedDocument
 
 MAX_SUGGESTIONS = 9
@@ -40,7 +40,7 @@ class SuggestionList(BaseModel):
     items: list[Suggestion]
 
 
-def wait_until_searchable(repo: ChunkRepository, vector: list[float], source: str,
+def wait_until_searchable(chunks: ChunkStore, vector: list[float], source: str,
                           expected: int, wait_seconds: float = 90, interval: float = 3) -> bool:
     """Atlas Vector Search indexes new chunks a few seconds after the write.
 
@@ -49,7 +49,7 @@ def wait_until_searchable(repo: ChunkRepository, vector: list[float], source: st
     """
     deadline = time.monotonic() + wait_seconds
     while True:
-        if len(repo.search(vector, expected, {"source": source})) >= expected:
+        if len(chunks.search(vector, expected, {"source": source})) >= expected:
             return True
         if time.monotonic() >= deadline:
             log.warning("vector index not synced for %s after %.0fs", source, wait_seconds)
@@ -58,7 +58,7 @@ def wait_until_searchable(repo: ChunkRepository, vector: list[float], source: st
 
 
 def suggest(doc: PreparedDocument, llm: BaseChatModel, embedder: Embedder,
-            repo: ChunkRepository, min_score: float,
+            chunks: ChunkStore, min_score: float,
             wait_seconds: float = 90) -> list[dict[str, Any]]:
     """Return up to 9 {tier, question, chunk_ids}; unanswerable questions are dropped."""
     toc = "\n".join(f"- {t['label']}: {t['title']}" for t in doc.toc[:80])
@@ -69,10 +69,10 @@ def suggest(doc: PreparedDocument, llm: BaseChatModel, embedder: Embedder,
     if not items:
         return []
     vectors = embedder.embed([i.question for i in items])
-    wait_until_searchable(repo, vectors[0], doc.source, min(3, len(doc.chunks)), wait_seconds)
+    wait_until_searchable(chunks, vectors[0], doc.source, min(3, len(doc.chunks)), wait_seconds)
     kept = []
     for item, vector in zip(items, vectors, strict=True):
-        hits = [h for h in repo.search(vector, 3, {"source": doc.source}) if h.score >= min_score]
+        hits = [h for h in chunks.search(vector, 3, {"source": doc.source}) if h.score >= min_score]
         if hits:
             kept.append({"tier": item.tier, "question": item.question,
                          "chunk_ids": [h.chunk.id for h in hits]})

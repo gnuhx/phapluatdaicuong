@@ -13,8 +13,8 @@ from tests.test_agent import K1, ScriptedModel, ai, call, draft, repo  # noqa: F
 
 def graph_for(repo, replies, drafts, checkpointer=None):  # noqa: F811
     model = ScriptedModel(replies=replies, drafts=drafts)
-    tools = make_tools(DocumentService(repo, FakeEmbedder()))
-    return build_researcher(model, tools, repo, checkpointer), model
+    tools = make_tools(DocumentService(repo.chunk_store, repo.catalog, FakeEmbedder()))
+    return build_researcher(model, tools, repo.chunk_store, checkpointer), model
 
 
 def script():

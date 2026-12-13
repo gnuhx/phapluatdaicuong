@@ -11,6 +11,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from src.infrastructure.persistence.mongo.context import MongoContext
+
 TITLE_CHARS = 40
 
 
@@ -27,8 +29,8 @@ def _now() -> str:
 
 
 class MongoConversationStore:
-    def __init__(self, db):
-        self.col = db.conversations
+    def __init__(self, ctx: MongoContext):
+        self.col = ctx.db.conversations
 
     def create(self, thread_id: str, title: str) -> None:
         now = _now()

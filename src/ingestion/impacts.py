@@ -21,6 +21,7 @@ from typing import Any, Literal
 from langchain_core.language_models import BaseChatModel
 from pydantic import BaseModel, Field
 
+from src.core.interfaces import Stores
 from src.core.models import Chunk
 from src.ingestion.quality import fold
 
@@ -243,22 +244,22 @@ def extract_impacts(chunks: list[Chunk], meta: dict[str, Any], groups: list[str]
     return run
 
 
-def run_for_document(source: str, repo, llm: BaseChatModel | None, force: bool = False,
+def run_for_document(source: str, stores: Stores, llm: BaseChatModel | None, force: bool = False,
                      estimate_only: bool = False,
                      counter: Callable[[str], int] | None = None) -> dict[str, Any]:
     """Script and UI entry point. Skips documents whose file has not changed since last run."""
-    doc = repo.get_document(source)
+    doc = stores.catalog.get_document(source)
     if doc is None:
         raise ValueError(f"Chưa nạp văn bản {source}.")
-    groups = repo.groups(doc.get("loai_van_ban") or "KHÁC")
+    groups = stores.taxonomy_repo.groups(doc.get("loai_van_ban") or "KHÁC")
     if not groups:
         raise ValueError(f"Chưa duyệt danh sách nhóm đối tượng cho loại "
                          f"{doc.get('loai_van_ban')} (điểm duyệt ③ lúc nạp).")
-    sha = (repo.manifest(source) or {}).get("sha256")
-    previous = repo.impact_run(source)
+    sha = (stores.catalog.manifest(source) or {}).get("sha256")
+    previous = stores.impact_store.impact_run(source)
     if not force and previous and previous.get("sha256") == sha and not estimate_only:
         return {"status": "skipped", **previous}
-    chunks = repo.list_chunks(source)
+    chunks = stores.chunk_store.list_chunks(source)
     meta = {"ten": doc.get("ten"), "so_hieu": doc.get("so_hieu")}
     try:
         cost = estimate(chunks, meta, groups, counter)
@@ -271,7 +272,8 @@ def run_for_document(source: str, repo, llm: BaseChatModel | None, force: bool =
         raise ValueError("Cần LLM để trích tác động.")
     run = extract_impacts(chunks, meta, groups, llm)
     if run.unknown_groups:
-        repo.add_pending_groups(doc.get("loai_van_ban") or "KHÁC", run.unknown_groups, source)
+        stores.taxonomy_repo.add_pending_groups(
+            doc.get("loai_van_ban") or "KHÁC", run.unknown_groups, source)
     # A failed batch leaves a hole: keep no hash so the next run tries the whole file again.
     summary = {"sha256": sha if not run.failed_batches else None,
                "so_hieu": doc.get("so_hieu"), "ten": doc.get("ten"),
@@ -280,5 +282,5 @@ def run_for_document(source: str, repo, llm: BaseChatModel | None, force: bool =
                "dropped": run.dropped, "downgraded": run.downgraded,
                "unknown_groups": run.unknown_groups,
                "at": datetime.now(UTC).isoformat()}
-    repo.save_impacts(source, summary, run.records)
+    stores.impact_store.save_impacts(source, summary, run.records)
     return {"status": "done", **cost, **summary}

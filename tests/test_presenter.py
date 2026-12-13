@@ -10,7 +10,7 @@ from src.agents.presenter import (
     suggestion_tiers,
     toc_groups,
 )
-from src.retrieval.conversation_store import make_title
+from src.infrastructure.persistence.mongo.conversations import make_title
 
 
 def test_short_position_drops_chapter_and_lowercases_sublevels():

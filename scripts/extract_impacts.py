@@ -15,11 +15,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from src.bootstrap import connect_stores  # noqa: E402
 from src.config.settings import get_settings  # noqa: E402
 from src.ingestion.impacts import run_for_document  # noqa: E402
 from src.llm.factory import MissingConfig, get_llm  # noqa: E402
 from src.llm.tokens import chat_counter  # noqa: E402
-from src.retrieval.mongo_repository import MongoVectorRepository  # noqa: E402
 
 
 def main() -> int:
@@ -33,10 +33,9 @@ def main() -> int:
 
     settings = get_settings()
     try:
-        repo = MongoVectorRepository.connect(settings)
         llm = None if args.estimate else get_llm(settings)
-        if llm is not None:
-            repo.ensure_indexes()  # creates the `impacts` indexes on first run
+        # A real run creates the `impacts` indexes the first time.
+        stores = connect_stores(settings, ensure_indexes=llm is not None)
     except MissingConfig as exc:
         print(f"{exc} Xem .env.example.")
         return 1
@@ -44,7 +43,7 @@ def main() -> int:
     for source in args.sources:
         name = Path(source).name
         try:
-            r = run_for_document(name, repo, llm, force=args.force, estimate_only=args.estimate,
+            r = run_for_document(name, stores, llm, force=args.force, estimate_only=args.estimate,
                                  counter=chat_counter(settings.chat_model))
         except ValueError as exc:
             print(f"{name}: {exc}")

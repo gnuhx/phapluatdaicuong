@@ -14,9 +14,8 @@ from langgraph.checkpoint.memory import InMemorySaver
 from src.agents.presenter import ago
 from src.agents.session import TurnOptions
 from src.config.settings import get_settings
+from src.core.interfaces import ConversationStore, Stores
 from src.llm.factory import MissingConfig
-from src.retrieval.conversation_store import MongoConversationStore
-from src.retrieval.mongo_repository import MongoVectorRepository
 
 settings = get_settings()
 CHAT_PAGE = "views/chat.py"  # st.switch_page target, relative to streamlit_app.py
@@ -26,17 +25,20 @@ MODES = {"single": "Single agent", "multi": "Multi-agent (Researcher → Writer)
 # ---- cached resources ---------------------------------------------------------------
 
 @st.cache_resource
-def get_repo() -> MongoVectorRepository | None:
+def get_stores() -> Stores | None:
+    """Every MongoDB store on one connection (built in src/bootstrap.py)."""
+    from src.bootstrap import connect_stores
+
     try:
-        return MongoVectorRepository.connect(settings)
+        return connect_stores(settings)
     except MissingConfig:
         return None  # no MONGODB_URI: preview-only mode
 
 
 @st.cache_resource
-def get_store() -> MongoConversationStore | None:
-    repo = get_repo()
-    return MongoConversationStore(repo.db) if repo else None
+def get_store() -> ConversationStore | None:
+    stores = get_stores()
+    return stores.conversations if stores else None
 
 
 @st.cache_resource
@@ -50,7 +52,7 @@ def get_agent(mode: str, fusion: bool, k: int):
     """One compiled graph per (mode, fusion, top-k); all share the checkpointer."""
     from src.agents.wiring import build_agent
 
-    return build_agent(settings, mode, fusion=fusion, k=k, repo=get_repo(),
+    return build_agent(settings, mode, fusion=fusion, k=k, stores=get_stores(),
                        checkpointer=get_checkpointer())
 
 
@@ -61,7 +63,9 @@ def get_service():
     from src.llm.factory import get_embeddings
     from src.tools.document_service import DocumentService
 
-    return DocumentService(get_repo(), BatchEmbedder(get_embeddings(settings)), settings.top_k)
+    stores = get_stores()
+    return DocumentService(stores.chunk_store, stores.catalog,
+                           BatchEmbedder(get_embeddings(settings)), settings.top_k)
 
 
 @st.cache_resource
@@ -69,25 +73,25 @@ def get_charts():
     """Chart data (impact matrix, land-use tables); None without MongoDB."""
     from src.tools.charts import ChartService
 
-    repo = get_repo()
-    return ChartService(repo) if repo else None
+    stores = get_stores()
+    return ChartService(stores.impact_store, stores.chunk_store) if stores else None
 
 
 @st.cache_data(ttl=60, show_spinner=False)
 def documents() -> list[dict[str, Any]]:
-    repo = get_repo()
-    if repo is None:
+    stores = get_stores()
+    if stores is None:
         return []
     try:
-        return sorted(repo.list_documents(), key=lambda d: d["source"])
+        return sorted(stores.catalog.list_documents(), key=lambda d: d["source"])
     except Exception:  # database down: the sidebar shows a note instead of crashing
         return []
 
 
 @st.cache_data(ttl=600, show_spinner=False)
 def chunks_by_id(ids: tuple[str, ...]) -> dict[str, dict[str, Any]]:
-    repo = get_repo()
-    found = repo.get_by_ids(list(ids)) if repo else []
+    stores = get_stores()
+    found = stores.chunk_store.get_by_ids(list(ids)) if stores else []
     return {c.id: {"text": c.text, "metadata": c.metadata} for c in found}
 
 

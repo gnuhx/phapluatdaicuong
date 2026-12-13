@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.core.interfaces import ImpactRepository
+from src.core.interfaces import ChunkStore, ImpactStore
 from src.tools.land_use import find_tables
 
 LEVEL = {"co_loi": "g", "bat_loi": "r", "ca_hai": "a"}
@@ -58,18 +58,18 @@ def build_matrix(run: dict[str, Any], records: list[dict[str, Any]],
 
 
 class ChartService:
-    def __init__(self, repo: ImpactRepository):
-        self.repo = repo
+    def __init__(self, impacts: ImpactStore, chunks: ChunkStore):
+        self.impacts, self.chunks = impacts, chunks
 
     def impact_matrix(self, source: str, hits: set[str] | None = None) -> dict[str, Any] | None:
-        run = self.repo.impact_run(source)
+        run = self.impacts.impact_run(source)
         if not run:
             return None
-        matrix = build_matrix(run, self.repo.impacts(source), hits)
+        matrix = build_matrix(run, self.impacts.impacts(source), hits)
         return matrix if matrix["rows"] else None
 
     def tables(self, source: str) -> list[dict[str, Any]]:
-        return [t.to_dict() for t in find_tables(self.repo.list_chunks(source))]
+        return [t.to_dict() for t in find_tables(self.chunks.list_chunks(source))]
 
     def for_answer(self, chunk_ids: list[str]) -> dict[str, Any]:
         """Charts under one answer: impact heatmaps of the cited documents (cited cells lit)
@@ -79,13 +79,13 @@ class ChartService:
             return {}
         hits = set(ids)
         sources = []
-        for r in self.repo.impacts_for_chunks(ids):
+        for r in self.impacts.impacts_for_chunks(ids):
             if r["source"] not in sources:
                 sources.append(r["source"])
         impacts = [m for m in (self.impact_matrix(s, hits) for s in sources) if m]
 
         tables, seen = [], set()
-        for c in self.repo.get_by_ids(ids):
+        for c in self.chunks.get_by_ids(ids):
             m = c.metadata
             key = (m.get("source"), m.get("phu_luc") or m.get("tieu_de"))
             if m.get("kind") != "table" or key in seen:

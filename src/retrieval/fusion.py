@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 
-from src.core.interfaces import Embedder, VectorRepository
+from src.core.interfaces import ChunkStore, Embedder
 from src.core.models import SearchHit
 
 RRF_K = 60  # constant from the original RRF paper (Cormack et al., 2009)
@@ -52,9 +52,9 @@ class FusionResult:
 
 
 class FusionRetriever:
-    def __init__(self, repo: VectorRepository, embedder: Embedder,
+    def __init__(self, chunks: ChunkStore, embedder: Embedder,
                  rewriter: Callable[[str], list[str]]):
-        self.repo, self.embedder, self.rewriter = repo, embedder, rewriter
+        self.chunks, self.embedder, self.rewriter = chunks, embedder, rewriter
 
     def search(self, query: str, k: int, filters: dict[str, Any] | None = None) -> FusionResult:
         variants = [v for v in self.rewriter(query) if v.strip() and v != query]
@@ -64,7 +64,7 @@ class FusionRetriever:
 
         async def search_all() -> list[list[SearchHit]]:
             return await asyncio.gather(*(
-                asyncio.to_thread(self.repo.search, v, per_query, filters) for v in vectors))
+                asyncio.to_thread(self.chunks.search, v, per_query, filters) for v in vectors))
 
         rankings = run_sync(search_all)
         return FusionResult(variants, rrf(rankings, k))

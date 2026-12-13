@@ -22,7 +22,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
 from src.config.settings import Settings
-from src.core.interfaces import ChunkRepository, Embedder
+from src.core.interfaces import Embedder, Stores
 from src.core.models import DocumentMeta, PreparedDocument
 from src.ingestion.groups import propose_groups, unique, unknown
 from src.ingestion.loaders import load
@@ -34,10 +34,10 @@ log = logging.getLogger(__name__)
 
 @dataclass
 class IngestDeps:
-    """repo/embedder/llm may be None: the graph then stops after chunking (preview)."""
+    """stores/embedder/llm may be None: the graph then stops after chunking (preview)."""
 
     settings: Settings
-    repo: ChunkRepository | None = None
+    stores: Stores | None = None
     embedder: Embedder | None = None
     llm: BaseChatModel | None = None
 
@@ -65,12 +65,13 @@ def build_ingest_graph(deps: IngestDeps, checkpointer: BaseCheckpointSaver | Non
         entry = {"source": Path(state["path"]).name, "step": step, "before": before,
                  "after": after, "changed": before != after}
         log.info("review %s", entry)
-        if deps.repo:
-            deps.repo.log_review(entry)
+        if deps.stores:
+            deps.stores.taxonomy_repo.log_review(entry)
 
     def detect_node(state: IngestState) -> dict:
         path = Path(state["path"])
-        if deps.repo and not state.get("force") and is_unchanged(path, deps.repo, settings):
+        if (deps.stores and not state.get("force")
+                and is_unchanged(path, deps.stores.catalog, settings)):
             return {"status": "skipped"}
         raw = load(path)  # text layer only, to see which pages are unreadable
         # Detection on OCR text when possible: the bad text layer would mislead it.
@@ -112,7 +113,7 @@ def build_ingest_graph(deps: IngestDeps, checkpointer: BaseCheckpointSaver | Non
     def chunk_node(state: IngestState) -> dict:
         doc = build(state)
         out: dict = {"chunks": len(doc.chunks), "warnings": doc.warnings}
-        if not deps.repo or not deps.embedder:
+        if not deps.stores or not deps.embedder:
             out["status"] = "preview"
         return out
 
@@ -121,12 +122,13 @@ def build_ingest_graph(deps: IngestDeps, checkpointer: BaseCheckpointSaver | Non
         loai = state["meta"]["loai_van_ban"]
         if not deps.llm or loai == "KHÁC":
             return {"proposed": []}
-        existing = deps.repo.groups(loai)
+        taxonomy = deps.stores.taxonomy_repo
+        existing = taxonomy.groups(loai)
         found = propose_groups(build(state), deps.llm, existing or [])
         if existing is not None:
             # Approved once per document type. New names only go to the waiting list.
             if new := unknown(found, existing):
-                deps.repo.add_pending_groups(loai, new, Path(state["path"]).name)
+                taxonomy.add_pending_groups(loai, new, Path(state["path"]).name)
             return {"proposed": []}
         return {"proposed": found}
 
@@ -136,25 +138,25 @@ def build_ingest_graph(deps: IngestDeps, checkpointer: BaseCheckpointSaver | Non
             return {}
         loai = state["meta"]["loai_van_ban"]
         if state.get("auto"):
-            deps.repo.save_groups(loai, proposed)
+            deps.stores.taxonomy_repo.save_groups(loai, proposed)
             return {}
         answer = interrupt({"step": "groups", "loai_van_ban": loai, "groups": proposed,
                             "title": f"③ Nhóm đối tượng cho loại văn bản {loai}"})
         approved = unique((answer or {}).get("groups", proposed))
         reviewed("groups", state, proposed, approved)
-        deps.repo.save_groups(loai, approved)
+        deps.stores.taxonomy_repo.save_groups(loai, approved)
         return {}
 
     def index_node(state: IngestState) -> dict:
         doc = build(state)
-        result = ingest(Path(state["path"]), deps.repo, deps.embedder, settings, force=True,
+        result = ingest(Path(state["path"]), deps.stores, deps.embedder, settings, force=True,
                         doc=doc)
         warnings = list(result.warnings)
         if deps.llm:
             try:
-                found = suggest(doc, deps.llm, deps.embedder, deps.repo,
+                found = suggest(doc, deps.llm, deps.embedder, deps.stores.chunk_store,
                                 settings.suggestion_min_score)
-                deps.repo.save_suggestions(doc.source, found)
+                deps.stores.catalog.save_suggestions(doc.source, found)
             except Exception as exc:  # suggestions are optional, never fail the ingest
                 log.exception("suggestions failed")
                 warnings.append(f"Không sinh được câu gợi ý: {type(exc).__name__}")
@@ -185,12 +187,10 @@ def make_deps(settings: Settings, preview: bool = False) -> IngestDeps:
     """Wire the real adapters. Raises MissingConfig if .env is incomplete."""
     if preview:
         return IngestDeps(settings)
+    from src.bootstrap import connect_stores
     from src.ingestion.embedder import BatchEmbedder
     from src.llm.factory import get_embeddings, get_llm
-    from src.retrieval.mongo_repository import MongoVectorRepository
 
     embedder = BatchEmbedder(get_embeddings(settings), settings.embed_batch_size)
     llm = get_llm(settings)
-    repo = MongoVectorRepository.connect(settings)
-    repo.ensure_indexes()
-    return IngestDeps(settings, repo, embedder, llm)
+    return IngestDeps(settings, connect_stores(settings, ensure_indexes=True), embedder, llm)

@@ -34,7 +34,8 @@ def notes(*findings, gaps=()):
 def run(repo, drafts):  # noqa: F811
     model = RecordingModel(replies=[ai("Tìm tuổi.", call("search_documents", query="tuổi")),
                                     ai("Đủ.")], drafts=drafts, inputs=[])
-    graph = build_multi_agent(model, make_tools(DocumentService(repo, FakeEmbedder())), repo)
+    tools = make_tools(DocumentService(repo.chunk_store, repo.catalog, FakeEmbedder()))
+    graph = build_multi_agent(model, tools, repo.chunk_store)
     return list(stream_events(graph, "Bao nhiêu tuổi chịu TNHS?")), model
 
 

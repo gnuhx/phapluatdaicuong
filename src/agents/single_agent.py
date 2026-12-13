@@ -22,14 +22,13 @@ from src.agents.contracts import AnswerDraft
 from src.agents.prompts import ANSWER_PROMPT, RETRY_PROMPT, SYSTEM_PROMPT
 from src.agents.state import ResearchState
 from src.agents.verify import check, current_turn, finalize, seen_ids
-from src.config.settings import Settings
-from src.core.interfaces import VectorRepository
+from src.core.interfaces import ChunkStore
 
 MAX_TOOL_ROUNDS = 6  # soft cap: after this many tool rounds the agent must answer
 MAX_REWRITES = 1  # answer rewrites allowed when citations are invalid
 
 
-def build_researcher(llm: BaseChatModel, tools: list[BaseTool], repo: VectorRepository,
+def build_researcher(llm: BaseChatModel, tools: list[BaseTool], chunks: ChunkStore,
                      checkpointer: BaseCheckpointSaver | None = None):
     model = llm.bind_tools(tools)
     writer = llm.with_structured_output(AnswerDraft, include_raw=True)
@@ -50,7 +49,7 @@ def build_researcher(llm: BaseChatModel, tools: list[BaseTool], repo: VectorRepo
 
     def verify(state: ResearchState) -> dict:
         draft = AnswerDraft(**state["draft"])
-        result = check(draft, repo, seen_ids(state["messages"]))
+        result = check(draft, chunks, seen_ids(state["messages"]))
         attempts = state.get("attempts") or 0
         if not result.ok and attempts < MAX_REWRITES:
             problems = "; ".join(f"{k} ({v})" for k, v in result.problems.items())
@@ -112,10 +111,3 @@ def _fallback(messages) -> AnswerDraft:
     return AnswerDraft(tom_tat=str(text) or "Không tạo được câu trả lời.", theo_van_ban=[],
                        nhan_dinh=[], can_them_nguon=[], cau_hoi_goi_y=[])
 
-
-def build_default_researcher(settings: Settings, checkpointer: BaseCheckpointSaver | None = None,
-                             repo: VectorRepository | None = None, k: int | None = None):
-    """Single agent on the real adapters (kept for scripts); see src.agents.wiring."""
-    from src.agents.wiring import build_agent
-
-    return build_agent(settings, "single", k=k, repo=repo, checkpointer=checkpointer)

@@ -7,7 +7,7 @@ import pytest
 from src.core.models import Chunk
 from src.tools.document_service import DocumentError, DocumentService, parse_path
 from src.tools.langchain_tools import make_tools
-from tests.conftest import FakeEmbedder, FakeRepo
+from tests.conftest import FakeEmbedder, FakeStores
 
 BLHS, QD = "100/2015/QH13", "5400/QĐ-UBND"
 
@@ -22,7 +22,7 @@ def chunk(cid, path, text, **meta):
 
 @pytest.fixture
 def service():
-    repo = FakeRepo()
+    repo = FakeStores()
     for c in [
         chunk(f"{BLHS}::D9", ["Chương III", "Điều 9"], "Điều 9. Phân loại tội phạm\n...",
               sua_doi=["Điều này được sửa đổi bởi Luật số 12/2017/QH14"]),
@@ -49,7 +49,7 @@ def service():
                                   "loai_van_ban": "KHÁC"},
         "company_faq.txt": {"so_hieu": None, "ten": "Câu hỏi thường gặp", "loai_van_ban": "KHÁC"},
     }
-    return DocumentService(repo, FakeEmbedder())
+    return DocumentService(repo.chunk_store, repo.catalog, FakeEmbedder())
 
 
 @pytest.mark.parametrize("name,expected", [
@@ -130,7 +130,7 @@ def test_tools_return_json_and_errors_as_text(service):
 def test_tool_survives_database_errors(service):
     def boom(*a, **k):
         raise TimeoutError("db down")
-    service.repo.search = boom
+    service.chunks.search = boom
     tools = {t.name: t for t in make_tools(service)}
     assert "Lỗi hệ thống" in json.loads(tools["search_documents"].invoke({"query": "x"}))["loi"]
 

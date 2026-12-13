@@ -27,14 +27,14 @@ from src.agents.prompts import NOTES_PROMPT, SYSTEM_PROMPT, WRITER_PROMPT, WRITE
 from src.agents.single_agent import MAX_REWRITES, route_after_agent, without_pending_calls
 from src.agents.state import ResearchState
 from src.agents.verify import check, current_turn, finalize, seen_ids
-from src.core.interfaces import VectorRepository
+from src.core.interfaces import ChunkStore
 
 
 class MultiState(ResearchState):
     notes: dict[str, Any] | None  # ResearchNotes handed from Researcher to Writer
 
 
-def build_multi_agent(llm: BaseChatModel, tools: list[BaseTool], repo: VectorRepository,
+def build_multi_agent(llm: BaseChatModel, tools: list[BaseTool], chunks: ChunkStore,
                       checkpointer: BaseCheckpointSaver | None = None):
     model = llm.bind_tools(tools)
     note_taker = llm.with_structured_output(ResearchNotes, include_raw=True)
@@ -65,7 +65,7 @@ def build_multi_agent(llm: BaseChatModel, tools: list[BaseTool], repo: VectorRep
 
     def verify(state: MultiState) -> dict:
         draft = AnswerDraft(**state["draft"])
-        result = check(draft, repo, seen_ids(state["messages"]))
+        result = check(draft, chunks, seen_ids(state["messages"]))
         attempts = state.get("attempts") or 0
         if not result.ok and attempts < MAX_REWRITES:
             problems = "; ".join(f"{k} ({v})" for k, v in result.problems.items())

@@ -11,7 +11,7 @@ import re
 from difflib import SequenceMatcher
 from typing import Any
 
-from src.core.interfaces import Embedder, VectorRepository
+from src.core.interfaces import ChunkStore, DocumentCatalog, Embedder
 from src.core.models import Chunk
 from src.ingestion.quality import fold
 from src.retrieval.fusion import FusionRetriever
@@ -32,16 +32,17 @@ class DocumentError(Exception):
 
 
 class DocumentService:
-    def __init__(self, repo: VectorRepository, embedder: Embedder, default_k: int = 5,
-                 fusion: FusionRetriever | None = None):
-        self.repo, self.embedder, self.default_k = repo, embedder, default_k
+    def __init__(self, chunks: ChunkStore, catalog: DocumentCatalog, embedder: Embedder,
+                 default_k: int = 5, fusion: FusionRetriever | None = None):
+        self.chunks, self.catalog = chunks, catalog
+        self.embedder, self.default_k = embedder, default_k
         self.fusion = fusion  # set: every search runs Fusion RAG (multi-query + RRF)
 
     # ---- 1. list_documents -----------------------------------------------------
 
     def list_documents(self) -> list[dict[str, Any]]:
         """Every document in the store: id to use in other calls, name, type, date, status."""
-        docs = sorted(self.repo.list_documents(), key=lambda d: d["source"])
+        docs = sorted(self.catalog.list_documents(), key=lambda d: d["source"])
         return [{
             "van_ban": d.get("so_hieu") or d["source"],
             "ten": d.get("ten"),
@@ -108,7 +109,7 @@ class DocumentService:
         if self.fusion is not None:
             result = self.fusion.search(query, k, filters)
             return result.variants, result.hits
-        return [], self.repo.search(self.embedder.embed([query])[0], k, filters)
+        return [], self.chunks.search(self.embedder.embed([query])[0], k, filters)
 
     def _exact_articles(self, query: str, source: str | None) -> list[dict[str, Any]]:
         """'Điều 9 có bị sửa đổi không?': vectors do not match article numbers, so fetch
@@ -121,7 +122,7 @@ class DocumentService:
         out = []
         for doc in docs:
             for number in numbers:
-                chunks = self.repo.get_section(doc["van_ban"], [f"Điều {number}"])
+                chunks = self.chunks.get_section(doc["van_ban"], [f"Điều {number}"])
                 if chunks:
                     out.append({**_cite(chunks[0]), "score": 1.0, "khop_so_dieu": True,
                                 "trich": excerpt(chunks[0].text)})
@@ -155,12 +156,12 @@ class DocumentService:
     def _find(self, van_ban: str, labels: list[str], point: str | None):
         """Exact match first; if that level has no chunk of its own, return its parent."""
         if point is not None:
-            hit = [c for c in self.repo.get_section(van_ban, labels)
+            hit = [c for c in self.chunks.get_section(van_ban, labels)
                    if _has_point(c.metadata.get("path", []), point)]
             if hit:
                 return hit, [*labels, f"Điểm {point}"], ""
         for depth in range(len(labels), 0, -1):
-            chunks = self.repo.get_section(van_ban, labels[:depth])
+            chunks = self.chunks.get_section(van_ban, labels[:depth])
             if chunks:
                 missing = labels[depth:] + ([f"Điểm {point}"] if point else [])
                 note = (f"Không có chunk riêng cho {' '.join(missing)}, trả về cả "
@@ -185,7 +186,7 @@ class DocumentService:
                         refs.append(number)
         related, missing = [], []
         for number in refs:
-            chunks = self.repo.get_section(section["van_ban"], [f"Điều {number}"])
+            chunks = self.chunks.get_section(section["van_ban"], [f"Điều {number}"])
             if not chunks:
                 missing.append(f"Điều {number}")
             elif len(related) < MAX_RELATED:

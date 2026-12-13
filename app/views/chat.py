@@ -8,7 +8,7 @@ import uuid
 import streamlit as st
 
 from app import render
-from app.common import ask, get_agent, get_charts, get_repo, get_store, options, settings
+from app.common import ask, get_agent, get_charts, get_store, get_stores, options, settings
 from src.agents.presenter import meta_line, suggestion_tiers
 from src.agents.session import ChatTurn
 from src.llm.factory import MissingConfig
@@ -20,9 +20,9 @@ def welcome() -> None:
     st.markdown("### ⚖️ Trợ lý văn bản pháp luật")
     st.markdown("Hỏi về các văn bản trong kho. Agent tự tra cứu, trích dẫn Điều/Khoản và "
                 "hiện từng bước suy luận. Chọn một câu gợi ý hoặc gõ câu hỏi ở ô bên dưới.")
-    repo = get_repo()
+    stores = get_stores()
     try:
-        pool = repo.all_suggestions() if repo else []
+        pool = stores.catalog.all_suggestions() if stores else []
     except Exception:
         pool = []
     if not pool:

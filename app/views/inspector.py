@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import streamlit as st
 
-from app.common import documents, get_repo
+from app.common import documents, get_stores
 from src.ingestion.quality import fold
 
 
 @st.cache_data(ttl=60, show_spinner=False)
 def rows(source: str) -> list[dict]:
     return [{"id": c.id, "text": c.text, "metadata": c.metadata}
-            for c in get_repo().list_chunks(source)]
+            for c in get_stores().chunk_store.list_chunks(source)]
 
 
 st.title("🔍 Chunk inspector")
@@ -19,7 +19,7 @@ st.caption("Xem hệ thống đã cắt tài liệu thành những chunk nào. B
            "và metadata.")
 
 docs = documents()
-if get_repo() is None or not docs:
+if get_stores() is None or not docs:
     st.info("Chưa có văn bản nào trong kho (hoặc chưa kết nối MongoDB).")
     st.stop()
 
