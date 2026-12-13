@@ -14,18 +14,18 @@ from app.common import (
     CHAT_PAGE,
     documents,
     get_charts,
-    get_repo,
     get_service,
+    get_stores,
     prefill,
     settings,
 )
-from src.agents.presenter import suggestion_tiers, toc_groups
-from src.ingestion.impacts import run_for_document
-from src.ingestion.loaders import SUPPORTED
-from src.ingestion.pipeline import prepare
-from src.ingestion.review_graph import build_ingest_graph, make_deps
-from src.llm.factory import MissingConfig, get_llm
-from src.tools.document_service import DocumentError, strip_breadcrumb
+from src.application.ingestion.impacts import run_for_document
+from src.application.ingestion.review_graph import build_ingest_graph
+from src.application.research.presenter import suggestion_tiers, toc_groups
+from src.bootstrap import chat_counter, get_llm, make_deps, prepare
+from src.domain.errors import DocumentError, MissingConfig
+from src.domain.models import SUPPORTED
+from src.domain.text import strip_breadcrumb
 
 TYPES = ["BỘ LUẬT", "LUẬT", "NGHỊ ĐỊNH", "THÔNG TƯ", "QUYẾT ĐỊNH", "KHÁC"]
 STATUS = {"indexed": "Đã nạp", "skipped": "File không đổi, bỏ qua", "preview": "Xem trước",
@@ -47,7 +47,7 @@ def show_section(van_ban: str, entry: dict[str, str]) -> None:
                 st.caption(f"✏️ Sửa đổi: {note}")
     except (DocumentError, MissingConfig):
         # Labels outside the legal pattern (e.g. handbook headings): open the chunk itself.
-        found = get_repo().get_by_ids([entry["chunk_id"]])
+        found = get_stores().chunk_store.get_by_ids([entry["chunk_id"]])
         st.markdown(strip_breadcrumb(found[0].text) if found else "Không tìm thấy đoạn này.")
     if st.button("💬 Hỏi về mục này", type="primary"):
         prefill(f"{entry['label']} của {van_ban} quy định gì?")
@@ -55,15 +55,15 @@ def show_section(van_ban: str, entry: dict[str, str]) -> None:
 
 
 def browse() -> None:
-    repo = get_repo()
+    stores = get_stores()
     docs = documents()
-    if repo is None or not docs:
+    if stores is None or not docs:
         st.info("Chưa có văn bản nào trong kho (hoặc chưa kết nối MongoDB). Nạp ở tab bên cạnh.")
         return
     names = {d["source"]: f"{d.get('so_hieu') or d['source']} · {d.get('ten') or ''}"
              for d in docs}
     source = st.selectbox("Văn bản", list(names), format_func=names.get)
-    doc = repo.get_document(source) or {}
+    doc = stores.catalog.get_document(source) or {}
     van_ban = doc.get("so_hieu") or source
     a, b, c = st.columns(3)
     a.metric("Loại", doc.get("loai_van_ban") or "—")
@@ -118,8 +118,7 @@ def charts(source: str, doc: dict) -> None:
 
     st.markdown("#### Tác động theo nhóm đối tượng")
     matrix = service.impact_matrix(source)
-    repo = get_repo()
-    run = repo.impact_run(source)
+    run = get_stores().impact_store.impact_run(source)
     if matrix:
         impact_section(matrix, f"doc|{source}|imp")
     elif run:
@@ -137,18 +136,23 @@ def charts(source: str, doc: dict) -> None:
 def extract(source: str, doc: dict, has_run: bool) -> None:
     """Costs money: show the token estimate first, run only on click."""
     try:
-        cost = run_for_document(source, get_repo(), None, estimate_only=True)
+        cost = run_for_document(source, get_stores(), None, estimate_only=True,
+                                counter=chat_counter(settings.chat_model))
     except ValueError as exc:
         st.info(str(exc))
         return
     label = "🔁 Trích lại tác động" if has_run else "🧮 Trích tác động (gọi LLM một lần)"
-    st.caption(f"Ước tính: {cost['batches']} lần gọi · ~{cost['input_tokens']:,} token vào · "
-               f"~{cost['output_tokens']:,} token ra ({settings.chat_model}). File không đổi "
-               "thì không trích lại.".replace(",", "."))
+    rough = " (ước tính thô, ~3 ký tự/token)" if cost.get("rough") else ""
+    tokens_in, tokens_out = (f"{cost[k]:,}".replace(",", ".")
+                             for k in ("input_tokens", "output_tokens"))
+    st.caption(f"Ước tính{rough}: {cost['batches']} lần gọi · ~{tokens_in} token vào · "
+               f"~{tokens_out} token ra ({settings.chat_model}). File không đổi thì không "
+               "trích lại.")
     if st.button(label, key=f"extract|{source}"):
         try:
             with st.spinner("Đang trích tác động theo từng Điều…"):
-                result = run_for_document(source, get_repo(), get_llm(settings), force=has_run)
+                result = run_for_document(source, get_stores(), get_llm(settings), force=has_run,
+                                          counter=chat_counter(settings.chat_model))
         except (MissingConfig, ValueError) as exc:
             st.error(str(exc))
             return
@@ -201,11 +205,12 @@ def auto_approve() -> None:
 
 def pending_queue() -> None:
     """Groups found after the taxonomy was approved wait here instead of entering silently."""
-    repo = get_repo()
-    if repo is None:
+    stores = get_stores()
+    if stores is None:
         return
+    taxonomy = stores.taxonomy_repo
     try:
-        pending = repo.pending_groups()
+        pending = taxonomy.pending_groups()
     except Exception as exc:  # unreachable database must not break the upload flow
         st.caption(f"Không đọc được hàng chờ nhóm mới ({type(exc).__name__}).")
         return
@@ -215,17 +220,18 @@ def pending_queue() -> None:
         st.caption("AI gặp các nhóm này sau khi danh sách đã được duyệt. "
                    "Thêm vào danh sách chính thức hoặc bỏ đi.")
         for loai in sorted({p["loai_van_ban"] for p in pending}):
-            st.markdown(f"**{loai}** · đang có: {', '.join(repo.groups(loai) or []) or '(trống)'}")
+            have = ", ".join(taxonomy.groups(loai) or []) or "(trống)"
+            st.markdown(f"**{loai}** · đang có: {have}")
             for p in (p for p in pending if p["loai_van_ban"] == loai):
                 name, src, ok, no = st.columns([3, 3, 1, 1])
                 name.write(p["group"])
                 src.caption(", ".join(p.get("sources", [])))
                 key = f"{loai}|{p['group']}"
                 if ok.button("Thêm", key=f"ok|{key}"):
-                    repo.resolve_pending_group(loai, p["group"], approve=True)
+                    taxonomy.resolve_pending_group(loai, p["group"], approve=True)
                     st.rerun()
                 if no.button("Bỏ", key=f"no|{key}"):
-                    repo.resolve_pending_group(loai, p["group"], approve=False)
+                    taxonomy.resolve_pending_group(loai, p["group"], approve=False)
                     st.rerun()
 
 

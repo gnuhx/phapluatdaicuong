@@ -1,8 +1,8 @@
-from src.core.models import Cell, Line
-from src.ingestion.detect import detect
-from src.ingestion.ocr import as_number, vote
-from src.ingestion.quality import THRESHOLD, text_quality
-from src.ingestion.tables import build_table
+from src.domain.legal.detect import detect
+from src.domain.legal.quality import THRESHOLD, text_quality
+from src.domain.legal.tables import build_table
+from src.domain.models import Cell, Line
+from src.infrastructure.documents.ocr import as_number, vote
 
 
 def detected(*texts):

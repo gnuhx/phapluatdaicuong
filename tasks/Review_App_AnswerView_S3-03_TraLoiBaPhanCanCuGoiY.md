@@ -21,5 +21,5 @@
 
 ## Kết quả (2026-12-12)
 
-- File: `app/render.py`, `src/agents/presenter.py` (`cite_label`, `short_position`, …)
+- File: `app/render.py`, `src/application/research/presenter.py` (`cite_label`, `short_position`, …)
 - Nhãn căn cứ bỏ Chương, viết thường khoản/điểm cho giống cách trích dẫn luật

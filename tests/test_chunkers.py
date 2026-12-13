@@ -1,5 +1,6 @@
-from src.core.models import Line
-from src.ingestion.chunkers import FallbackChunker, LegalChunker, match_heading, parse_articles
+from src.domain.legal.chunkers import LegalChunker, match_heading, parse_articles
+from src.domain.models import Line
+from src.infrastructure.documents.fallback_chunker import FallbackChunker
 
 
 def lines(text: str) -> list[Line]:
@@ -80,3 +81,24 @@ def test_fallback_markdown_uses_headers():
     chunks = FallbackChunker(800, 150).chunk(lines(md), "p.md", "Chính sách", True)
     assert [c.metadata["path"] for c in chunks] == [["1. Mật khẩu"], ["2. Thiết bị"]]
     assert all(c.metadata["chunk_strategy"] == "markdown_header" for c in chunks)
+
+
+def test_pack_matches_langchain_recursive_splitter():
+    """_pack is a pure-Python port: it must cut exactly like the library it replaced."""
+    import random
+
+    from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+    from src.domain.legal.chunkers import _pack
+
+    rng = random.Random(7)
+    words = ["Điều", "khoản", "a)", "người lao động", "1.", "2.1.", "x" * 40, "y" * 130]
+    seps = [" ", " ", " ", "\n", "; ", ". ", "\n\n", ""]
+    for _ in range(400):
+        text = "".join(rng.choice(words) + rng.choice(seps) for _ in range(rng.randint(0, 80)))
+        room = rng.choice([5, 20, 60, 120, 300])
+        expected = RecursiveCharacterTextSplitter(
+            chunk_size=room, chunk_overlap=0, separators=["\n", "; ", ". ", " ", ""],
+            keep_separator="end",
+        ).split_text(text)
+        assert _pack(text, room) == expected

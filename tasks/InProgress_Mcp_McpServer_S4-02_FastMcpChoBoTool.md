@@ -21,6 +21,6 @@
 
 ## Kết quả (2026-12-12)
 
-- File: `mcp_server/server.py`, `src/tools/mcp_client.py`, `src/agents/wiring.py`, `infra/docker-compose.yml`, `Dockerfile`, `pyproject.toml` (+ `mcp`, `langchain-mcp-adapters`)
+- File: `mcp_server/server.py`, `src/infrastructure/tools/mcp_client.py`, `src/bootstrap.py`, `infra/docker-compose.yml`, `Dockerfile`, `pyproject.toml` (+ `mcp`, `langchain-mcp-adapters`)
 - Agent chỉ nhận 4 tool đọc; `ingest_file` bị lọc ra (chống prompt injection ghi vào kho)
 - Test end-to-end: server HTTP thật trong test, agent khám phá tool và gọi được

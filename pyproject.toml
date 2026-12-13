@@ -25,7 +25,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6", "pre-commit>=3.7"]
+dev = ["pytest>=8", "ruff>=0.6", "pre-commit>=3.7", "import-linter>=2.1"]
 
 [build-system]
 requires = ["setuptools>=69"]
@@ -46,3 +46,44 @@ extend-exclude = ["docs"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
+
+# Layer rules (D-029), checked by `lint-imports` in CI. app/ and scripts/ are not packages, so
+# tests/test_imports.py checks with ast that they, too, reach adapters only via src.bootstrap.
+[tool.importlinter]
+root_packages = ["src", "mcp_server"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Layers: bootstrap -> application -> domain"
+type = "layers"
+layers = ["src.bootstrap", "src.application", "src.domain"]
+
+[[tool.importlinter.contracts]]
+name = "Application does not know the adapters"
+type = "forbidden"
+source_modules = ["src.application"]
+forbidden_modules = ["src.infrastructure", "src.bootstrap"]
+
+[[tool.importlinter.contracts]]
+name = "Infrastructure imports only the domain"
+type = "forbidden"
+source_modules = ["src.infrastructure"]
+forbidden_modules = ["src.application", "src.bootstrap"]
+
+[[tool.importlinter.contracts]]
+name = "Domain is plain Python"
+type = "forbidden"
+source_modules = ["src.domain"]
+forbidden_modules = [
+  "src.application", "src.infrastructure", "src.bootstrap",
+  "pymongo", "langchain_core", "langchain_openai", "langchain_text_splitters",
+  "langchain_mcp_adapters", "langgraph", "openai", "pymupdf", "cv2", "numpy", "plotly",
+  "streamlit", "tiktoken", "mcp",
+]
+
+[[tool.importlinter.contracts]]
+name = "MCP server gets adapters only from bootstrap"
+type = "forbidden"
+source_modules = ["mcp_server"]
+forbidden_modules = ["src.infrastructure"]
+allow_indirect_imports = true  # through src.bootstrap is the point

@@ -3,13 +3,13 @@
 from langchain_core.messages import ToolMessage
 from langchain_core.runnables import RunnableLambda
 
-from src.agents.contracts import Finding, LegalAnswer, ResearchNotes
-from src.agents.events import stream_events
-from src.agents.multi_agent import build_multi_agent
-from src.agents.presenter import phase_of
-from src.agents.session import run_stats
-from src.tools.document_service import DocumentService
-from src.tools.langchain_tools import make_tools
+from src.application.documents.document_service import DocumentService
+from src.application.research.events import stream_events
+from src.application.research.multi_agent import build_multi_agent
+from src.application.research.presenter import phase_of
+from src.application.research.session import run_stats
+from src.domain.contracts import Finding, LegalAnswer, ResearchNotes
+from src.infrastructure.tools.langchain_tools import make_tools
 from tests.conftest import FakeEmbedder
 from tests.test_agent import BLHS, K1, ScriptedModel, ai, call, draft, repo  # noqa: F401
 
@@ -34,7 +34,8 @@ def notes(*findings, gaps=()):
 def run(repo, drafts):  # noqa: F811
     model = RecordingModel(replies=[ai("Tìm tuổi.", call("search_documents", query="tuổi")),
                                     ai("Đủ.")], drafts=drafts, inputs=[])
-    graph = build_multi_agent(model, make_tools(DocumentService(repo, FakeEmbedder())), repo)
+    tools = make_tools(DocumentService(repo.chunk_store, repo.catalog, FakeEmbedder()))
+    graph = build_multi_agent(model, tools, repo.chunk_store)
     return list(stream_events(graph, "Bao nhiêu tuổi chịu TNHS?")), model
 
 

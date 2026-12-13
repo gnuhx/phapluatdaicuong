@@ -13,8 +13,8 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from app.common import chunks_by_id
-from src.tools.document_service import strip_breadcrumb
-from src.tools.land_use import key_figures, vn
+from src.domain.legal.land_use import key_figures, vn
+from src.domain.text import strip_breadcrumb
 
 SYMBOL = {"g": "↑", "r": "↓", "a": "↕", "n": "–"}
 NAME = {"g": "Có lợi", "r": "Bất lợi", "a": "Cả hai", "n": "Không đề cập"}

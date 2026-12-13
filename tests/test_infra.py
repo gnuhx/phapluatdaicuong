@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from src.config.settings import ROOT
+from src.infrastructure.settings import ROOT
 
 AWS = ROOT / "infra" / "aws"
 WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"

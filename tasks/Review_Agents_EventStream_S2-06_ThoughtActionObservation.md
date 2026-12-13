@@ -20,6 +20,6 @@
 
 ## Kết quả (2026-12-12)
 
-- File: `src/agents/events.py` (`AgentEvent`, `stream_events`, `print_events`), thêm `rich` vào `pyproject.toml`
+- File: `src/application/research/events.py` (`AgentEvent`, `stream_events`, `print_events`), thêm `rich` vào `pyproject.toml`
 - `handoff` để sẵn cho multi-agent (Sprint 4), chưa phát ra
 - Dùng `stream_mode="updates"` thay `astream_events` (D-018)

@@ -21,7 +21,7 @@
 
 ## Kết quả (2026-12-12)
 
-- File: `src/tools/document_service.py`, `tests/test_document_service.py` (24 test)
+- File: `src/application/documents/document_service.py`, `tests/test_document_service.py` (24 test)
 - Vị trí nhỏ không có chunk riêng (vd Khoản của Điều không bị tách) thì trả cả vị trí cha kèm `ghi_chu`. "Điểm c" khớp chunk "Điểm a-d". Hiểu được cả "Mục 5.1.3", "Phụ lục 2", "Bảng trang 26", gõ không dấu
 - `get_related` bỏ qua dẫn chiếu sang luật khác ("Điều 1 của Luật số 12/2017"), bắt được cả danh sách "các điều 123, 134, 141"; Điều không có trong kho (Phần riêng BLHS) liệt kê ở `khong_co_trong_kho`
 - `search_documents`: đã chỉ định văn bản thì bỏ qua bộ lọc loại/lĩnh vực; lọc rỗng thì tự tìm lại không lọc (D-017)

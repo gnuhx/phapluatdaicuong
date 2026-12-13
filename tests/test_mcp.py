@@ -10,21 +10,21 @@ import pytest
 from langchain_core.tools import StructuredTool
 
 from mcp_server.server import build_server
-from src.agents.wiring import READ_TOOLS, agent_tools
-from src.config.settings import Settings
-from src.tools.document_service import DocumentService
-from src.tools.mcp_client import as_text, to_sync
-from tests.conftest import FakeEmbedder, FakeRepo
+from src.application.documents.document_service import DocumentService
+from src.bootstrap import READ_TOOLS, agent_tools
+from src.infrastructure.settings import Settings
+from src.infrastructure.tools.mcp_client import as_text, to_sync
+from tests.conftest import FakeEmbedder, FakeStores
 from tests.test_document_service import BLHS, chunk
 
 
 @pytest.fixture
 def service():
-    repo = FakeRepo()
+    repo = FakeStores()
     c = chunk(f"{BLHS}::D12", ["Điều 12"], "Điều 12. Tuổi chịu trách nhiệm hình sự")
     repo.chunks[c.id] = c
     repo.doc_rows = {"blhs.pdf": {"so_hieu": BLHS, "ten": "Bộ luật Hình sự"}}
-    return DocumentService(repo, FakeEmbedder())
+    return DocumentService(repo.chunk_store, repo.catalog, FakeEmbedder())
 
 
 def text(result):

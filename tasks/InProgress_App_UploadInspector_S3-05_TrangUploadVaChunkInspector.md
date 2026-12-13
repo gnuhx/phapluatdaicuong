@@ -20,5 +20,5 @@
 
 ## Kết quả (2026-12-12)
 
-- File: `app/views/documents.py` (tab ⬆️), `app/views/inspector.py`, `src/ingestion/embedder.py`, `src/retrieval/mongo_repository.py` (`list_chunks`)
+- File: `app/views/documents.py` (tab ⬆️), `app/views/inspector.py`, `src/infrastructure/llm/embedder.py`, `src/infrastructure/persistence/mongo/` (`list_chunks`)
 - Đã chạy thử trên Atlas (chỉ đọc): inspector hiện 138 chunk BLHS

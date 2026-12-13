@@ -11,7 +11,7 @@ Mỗi câu: trả lời 2–4 ý, kèm chỗ trong code hoặc quyết định t
 - Điều dài hơn 2000 ký tự mới tách xuống Khoản → mục → Điểm; mỗi mảnh lặp lại breadcrumb, tên Điều và câu dẫn
   để không mất nghĩa. Không cần overlap vì ranh giới là ranh giới pháp lý (D-007).
 - Tài liệu không có "Điều" (sổ tay, FAQ): Markdown header nếu có tiêu đề, không thì Recursive 800/150.
-  Bảng phụ lục: mỗi dòng bảng kèm dòng tiêu đề. Code: `src/ingestion/chunkers.py` (`LegalChunker`,
+  Bảng phụ lục: mỗi dòng bảng kèm dòng tiêu đề. Code: `src/domain/legal/chunkers.py` (`LegalChunker`,
   `FallbackChunker`, `TableChunker`); cột `cách cắt` trong Chunk inspector.
 
 **PDF scan xử lý thế nào? Vì sao không dùng pypdf?**
@@ -27,7 +27,7 @@ Mỗi câu: trả lời 2–4 ý, kèm chỗ trong code hoặc quyết định t
 - Câu hỏi hay cần nhiều nguồn cùng lúc (sổ tay so với luật): một index, lọc bằng metadata (`so_hieu`,
   `loai_van_ban`, `linh_vuc`, `source`) là đủ, khỏi gộp kết quả từ nhiều DB.
 - Thêm văn bản không phải tạo index mới; filter của `$vectorSearch` chạy ngay trong Atlas.
-- Code: `src/retrieval/mongo_repository.py` (`FILTER_FIELDS`, `search`).
+- Code: `src/infrastructure/persistence/mongo/` (`FILTER_FIELDS`, `search`).
 
 **Nạp lại có tốn tiền không?** File không đổi thì bỏ qua nhờ so SHA-256 trong `manifest`; manifest lưu cả
 tên model embedding, số chiều, `PIPELINE_VERSION`, nên đổi một trong số đó là tự index lại (D-009).
@@ -41,7 +41,7 @@ tên model embedding, số chiều, `PIPELINE_VERSION`, nên đổi một trong 
   nào cũng chia theo Điều; vị trí nhỏ không có chunk riêng thì trả vị trí cha kèm ghi chú.
 - Tên văn bản khớp gần đúng ("bo luat hinh su" → `100/2015/QH13`); lỗi trả về thành tin nhắn cho agent đọc,
   không ném exception.
-- Code: `src/tools/document_service.py` (Python thuần), `src/tools/langchain_tools.py` (adapter).
+- Code: `src/application/documents/document_service.py` (Python thuần), `src/infrastructure/tools/langchain_tools.py` (adapter).
 
 **Docstring ảnh hưởng gì?** LLM chọn tool và điền tham số chỉ dựa vào tên + docstring. Ví dụ thật: docstring
 cho biết lọc theo loại văn bản, model đoán `loai_van_ban="LUẬT"` cho một "BỘ LUẬT" và tìm ra rỗng; mình sửa cả
@@ -50,7 +50,7 @@ docstring lẫn code (D-017). Docstring cũng là thứ MCP server công bố ch
 ## Agent và LangGraph
 
 **Node / edge, agent dừng khi nào?**
-- Single agent: `agent ⇄ tools → answer → verify` (`src/agents/single_agent.py`). `agent` gọi LLM có gắn
+- Single agent: `agent ⇄ tools → answer → verify` (`src/application/research/single_agent.py`). `agent` gọi LLM có gắn
   tool; edge có điều kiện: còn `tool_calls` thì sang `tools`, hết thì sang `answer`.
 - Dừng khi: LLM không gọi tool nữa (tự thấy đủ); hoặc quá 6 vòng tool thì buộc trả lời; `recursion_limit = 30`
   là chốt chặn cứng (D-015).
@@ -81,17 +81,19 @@ dữ liệu; agent không có tool ghi (D-022).
 - Đổi embedding model thì phải index lại toàn bộ: vector của hai model không so được với nhau, số chiều có thể
   khác. Manifest tự phát hiện việc này (D-009).
 - Vì sao OpenAI: một nhà cung cấp cho cả chat và embedding, một khoá, dễ tính chi phí. Mọi chỗ tạo model đi qua
-  `src/llm/factory.py`, nên đổi model hay cổng (`OPENAI_BASE_URL`) chỉ cần sửa `.env` (D-013).
+  `src/infrastructure/llm/factory.py`, nên đổi model hay cổng (`OPENAI_BASE_URL`) chỉ cần sửa `.env` (D-013).
 
 ## Giao diện và kiến trúc
 
 **Vì sao Streamlit?** Đề chấm phần thấy được quá trình suy luận, không chấm UI; `st.status` hiện từng bước
-ngay khi tới. Agent không biết gì về Streamlit: UI chỉ đọc `AgentEvent` (`src/agents/events.py`), nên thay
+ngay khi tới. Agent không biết gì về Streamlit: UI chỉ đọc `AgentEvent` (`src/application/research/events.py`), nên thay
 bằng React chỉ cần một API stream cùng các event đó (D-001, D-018).
 
-**Ports & Adapters:** `src/core` chỉ có model + Protocol; phụ thuộc đi một chiều app → agents → tools →
-retrieval → core. Nhờ vậy cùng `DocumentService` chạy được trong app, trong MCP server và trong test với repo
-giả (không gọi OpenAI hay MongoDB).
+**Ba tầng (D-029):** `src/domain` (model, port, luật thuần) ← `src/application` (use case: ingest, agent,
+DocumentService) ← `src/infrastructure` (MongoDB, OpenAI, OCR, adapter tool); `src/bootstrap.py` nối tất cả.
+`lint-imports` trong CI chặn import sai chiều. Nhờ vậy cùng `DocumentService` chạy được trong app, trong MCP
+server và trong test với store giả (không gọi OpenAI hay MongoDB). MongoDB tách thành store nhỏ theo nhóm
+collection, ghi một file đi qua Unit of Work giữ thứ tự manifest-sau-cùng (D-028).
 
 **Deploy:** Docker Compose; bản production có Caddy (HTTPS, websocket) đứng trước, MCP chỉ ở mạng nội bộ;
 EC2 đọc secrets từ SSM bằng IAM role, file gốc đồng bộ S3, log lên CloudWatch (D-024,

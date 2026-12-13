@@ -8,8 +8,8 @@ from typing import Any
 import streamlit as st
 
 from app.common import ask, chunks_by_id
-from src.agents.presenter import PHASES, STEP_ICONS, cite_label, meta_line, phase_of
-from src.tools.document_service import strip_breadcrumb
+from src.application.research.presenter import PHASES, STEP_ICONS, cite_label, meta_line, phase_of
+from src.domain.text import strip_breadcrumb
 
 LONG_JSON = 400  # tool output longer than this goes into a collapsed st.json
 

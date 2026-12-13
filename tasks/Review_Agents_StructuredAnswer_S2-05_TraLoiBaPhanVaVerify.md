@@ -22,7 +22,7 @@
 
 ## Kết quả (2026-12-12)
 
-- File: `src/agents/contracts.py` (`AnswerDraft`, `LegalAnswer`, `to_markdown`), `src/agents/verify.py`
+- File: `src/domain/contracts.py` (`AnswerDraft`, `LegalAnswer`, `to_markdown`), `src/domain/citations.py`
 - Thêm trường `tom_tat` (trả lời thẳng 1-3 câu) để UI hiện ngay; `can_cu` do code dựng từ DB, không để LLM tự viết
 - Verify chặt hơn card: id phải đã được tool trả về trong lượt này (D-016)
 - Chạy thật: C3, E1 không có nhận định thừa; B2 có `nhan_dinh` cho phần so sánh

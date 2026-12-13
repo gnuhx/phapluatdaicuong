@@ -8,12 +8,12 @@ from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import RunnableLambda
 
-from src.agents.contracts import AnswerDraft, LegalAnswer, Statement, to_markdown
-from src.agents.events import stream_events
-from src.agents.single_agent import MAX_TOOL_ROUNDS, build_researcher
-from src.tools.document_service import DocumentService
-from src.tools.langchain_tools import make_tools
-from tests.conftest import FakeEmbedder, FakeRepo
+from src.application.documents.document_service import DocumentService
+from src.application.research.events import stream_events
+from src.application.research.single_agent import MAX_TOOL_ROUNDS, build_researcher
+from src.domain.contracts import AnswerDraft, LegalAnswer, Statement, to_markdown
+from src.infrastructure.tools.langchain_tools import make_tools
+from tests.conftest import FakeEmbedder, FakeStores
 from tests.test_document_service import BLHS, chunk
 
 
@@ -68,7 +68,7 @@ K1 = f"{BLHS}::D12::K1"
 
 @pytest.fixture
 def repo():
-    repo = FakeRepo()
+    repo = FakeStores()
     for c in [chunk(K1, ["Điều 12", "Khoản 1"], "1. Người từ đủ 16 tuổi trở lên ..."),
               chunk(f"{BLHS}::D20", ["Điều 20"], "Điều 20. Sự kiện bất ngờ")]:
         repo.chunks[c.id] = c
@@ -78,7 +78,8 @@ def repo():
 
 def run(repo, replies, drafts, **config):
     model = ScriptedModel(replies=replies, drafts=drafts)
-    graph = build_researcher(model, make_tools(DocumentService(repo, FakeEmbedder())), repo)
+    tools = make_tools(DocumentService(repo.chunk_store, repo.catalog, FakeEmbedder()))
+    graph = build_researcher(model, tools, repo.chunk_store)
     return list(stream_events(graph, "Bao nhiêu tuổi chịu trách nhiệm hình sự?", config)), model
 
 

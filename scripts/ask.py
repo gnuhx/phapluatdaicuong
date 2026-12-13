@@ -16,10 +16,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.agents.events import print_events, stream_events  # noqa: E402
-from src.agents.wiring import build_agent  # noqa: E402
-from src.config.settings import get_settings  # noqa: E402
-from src.llm.factory import MissingConfig  # noqa: E402
+from src.application.research.events import print_events, stream_events  # noqa: E402
+from src.bootstrap import build_agent, get_settings  # noqa: E402
+from src.domain.errors import MissingConfig  # noqa: E402
 
 
 def main() -> int:

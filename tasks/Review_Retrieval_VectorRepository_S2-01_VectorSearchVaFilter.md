@@ -10,7 +10,7 @@
 
 ## Acceptance criteria
 
-- [x] Interface `VectorRepository` trong `src/core/interfaces.py` (chỉ phần đọc)
+- [x] Interface `VectorRepository` trong `src/domain/ports.py` (chỉ phần đọc)
 - [x] `MongoVectorRepository.search`: `$vectorSearch` + `filter` theo `so_hieu` / `loai_van_ban` / `linh_vuc` / `source`
 - [x] `get_by_ids`, `get_section(van_ban, labels)`, `list_documents()`
 - [x] Kết quả tìm kiếm có `score` để hiển thị trên UI
@@ -22,5 +22,5 @@
 
 ## Kết quả (2026-12-12)
 
-- File: `src/core/interfaces.py` (thêm `VectorRepository`), `src/retrieval/mongo_repository.py` (`get_by_ids`, `get_section(van_ban, labels)` nhận cả số hiệu lẫn tên file, `list_documents`), `tests/conftest.py`
+- File: `src/domain/ports.py` (thêm `VectorRepository`), `src/infrastructure/persistence/mongo/` (`get_by_ids`, `get_section(van_ban, labels)` nhận cả số hiệu lẫn tên file, `list_documents`), `tests/conftest.py`
 - Chạy thật trên Atlas (chỉ đọc): `list_documents` ra 6 văn bản; `get_section` đúng với Điều, Khoản, Điểm, Phụ lục; `search` lọc theo `source` trả score 0,76 đến 0,81
