@@ -173,6 +173,15 @@ class FakeIngestWriter:
         self.db.docs[doc.source] = doc
         self.db.manifests[doc.source] = manifest
 
+    def delete_document(self, source):
+        db = self.db
+        db.chunks = {i: c for i, c in db.chunks.items() if c.metadata.get("source") != source}
+        db.impact_rows = [r for r in db.impact_rows if r["source"] != source]
+        db.impact_runs.pop(source, None)
+        db.pending = [p for p in db.pending if p[2] != source]
+        for rows in (db.docs, db.doc_rows, db.suggestions, db.manifests):
+            rows.pop(source, None)
+
 
 class FakeEmbedder:
     def __init__(self):
@@ -226,3 +235,8 @@ class FakeConversationStore:
 
     def delete(self, thread_id):
         self.rows.pop(thread_id, None)
+
+    def delete_all(self):
+        n = len(self.rows)
+        self.rows.clear()
+        return n

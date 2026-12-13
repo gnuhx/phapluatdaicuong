@@ -67,6 +67,10 @@ class MongoChunkStore:
         """Chunks of an older version of the file that the new version no longer has."""
         self.col.delete_many({"metadata.source": source, "_id": {"$nin": keep_ids}})
 
+    def delete_source(self, source: str) -> None:
+        """Every chunk of one file (document deletion)."""
+        self.col.delete_many({"metadata.source": source})
+
 
 def natural(text: str) -> list:
     return [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", text)]

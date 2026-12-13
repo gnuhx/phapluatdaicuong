@@ -51,6 +51,11 @@ def run_stats(steps: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def checkpoint_key(thread_id: str, mode: str) -> str:
+    """Checkpointer thread for one chat: the multi-agent graph keeps its own state (D-023)."""
+    return thread_id if mode == "single" else f"{thread_id}:multi"
+
+
 class ChatTurn:
     """Iterate to get AgentEvents live; afterwards `message` holds what was saved."""
 
@@ -68,7 +73,7 @@ class ChatTurn:
         self.store.append(self.thread_id, {"role": "user", "text": self.question})
         # The two graphs have different state, so each mode keeps its own checkpoint; switching
         # mode mid-conversation re-seeds the other one from the saved history.
-        key = self.thread_id if self.options.mode == "single" else f"{self.thread_id}:multi"
+        key = checkpoint_key(self.thread_id, self.options.mode)
         config = {"configurable": {"thread_id": key}}
         history = None if self._has_state(config) else history_from(conversation)
 

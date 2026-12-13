@@ -57,3 +57,9 @@ class MongoDocumentCatalog:
 
     def save_manifest(self, source: str, manifest: dict[str, Any]) -> None:
         self.manifests.replace_one({"_id": source}, {"_id": source, **manifest}, upsert=True)
+
+    def delete_document(self, source: str) -> None:
+        self.documents.delete_one({"_id": source})
+
+    def delete_manifest(self, source: str) -> None:
+        self.manifests.delete_one({"_id": source})

@@ -58,5 +58,8 @@ def finalize(draft: AnswerDraft, result: VerifyResult) -> LegalAnswer:
                                   trich=excerpt(result.found[i].text, 300)))
     if any(result.found[i].metadata.get("so_lieu_can_kiem") for i in order):
         warnings.append("Có số liệu đọc từ bản scan chưa chắc chắn: nên đối chiếu bản gốc.")
-    return LegalAnswer(**draft.model_dump(exclude={"theo_van_ban"}),
-                       theo_van_ban=kept, can_cu=citations, canh_bao=warnings)
+    answer = LegalAnswer(**draft.model_dump(exclude={"theo_van_ban"}),
+                         theo_van_ban=kept, can_cu=citations, canh_bao=warnings)
+    if order and all(result.found[i].metadata.get("loai_van_ban") == "KHÁC" for i in order):
+        answer.mien_tru = ""  # only internal documents (handbook, FAQ): no lawyer disclaimer
+    return answer

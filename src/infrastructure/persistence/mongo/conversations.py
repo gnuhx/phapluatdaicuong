@@ -56,3 +56,6 @@ class MongoConversationStore:
 
     def delete(self, thread_id: str) -> None:
         self.col.delete_one({"_id": thread_id})
+
+    def delete_all(self) -> int:
+        return self.col.delete_many({}).deleted_count

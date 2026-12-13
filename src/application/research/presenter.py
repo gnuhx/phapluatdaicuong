@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 TIERS = {"tra_cuu": "Tra cứu", "giai_thich": "Giải thích", "phan_tich": "Phân tích"}
@@ -85,6 +85,39 @@ def ago(iso: str | None, now: datetime | None = None) -> str:
     if minutes < 1440:
         return f"{minutes // 60} giờ trước"
     return f"{minutes // 1440} ngày trước"
+
+
+VN_TZ = timezone(timedelta(hours=7))  # the users are in Vietnam; the server runs in UTC
+DAY_GROUPS = ("Hôm nay", "Hôm qua", "Cũ hơn")
+
+
+def day_group(iso: str | None, now: datetime | None = None) -> str:
+    """Sidebar history heading for a conversation, by its last update (Vietnam time)."""
+    if not iso:
+        return DAY_GROUPS[2]
+    then = datetime.fromisoformat(iso)
+    if then.tzinfo is None:
+        then = then.replace(tzinfo=UTC)
+    days = ((now or datetime.now(UTC)).astimezone(VN_TZ).date()
+            - then.astimezone(VN_TZ).date()).days
+    return DAY_GROUPS[min(max(days, 0), 2)]
+
+
+def by_day(rows: list[dict[str, Any]], now: datetime | None = None
+           ) -> list[tuple[str, list[dict[str, Any]]]]:
+    """Rows (newest first) grouped under Hôm nay / Hôm qua / Cũ hơn; empty groups dropped."""
+    groups: dict[str, list[dict[str, Any]]] = {g: [] for g in DAY_GROUPS}
+    for row in rows:
+        groups[day_group(row.get("updated_at"), now)].append(row)
+    return [(g, items) for g, items in groups.items() if items]
+
+
+def clip(text: str, limit: int = 30) -> str:
+    """Cut at a word boundary so a title fits on one sidebar line."""
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    return (text[:limit].rsplit(" ", 1)[0] or text[:limit]) + "…"
 
 
 def meta_line(meta: dict[str, Any]) -> str:
