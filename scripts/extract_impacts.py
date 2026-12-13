@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 from src.config.settings import get_settings  # noqa: E402
 from src.ingestion.impacts import run_for_document  # noqa: E402
 from src.llm.factory import MissingConfig, get_llm  # noqa: E402
+from src.llm.tokens import chat_counter  # noqa: E402
 from src.retrieval.mongo_repository import MongoVectorRepository  # noqa: E402
 
 
@@ -43,7 +44,8 @@ def main() -> int:
     for source in args.sources:
         name = Path(source).name
         try:
-            r = run_for_document(name, repo, llm, force=args.force, estimate_only=args.estimate)
+            r = run_for_document(name, repo, llm, force=args.force, estimate_only=args.estimate,
+                                 counter=chat_counter(settings.chat_model))
         except ValueError as exc:
             print(f"{name}: {exc}")
             code = 1
@@ -52,7 +54,8 @@ def main() -> int:
             print(f"{name}: file không đổi, đã có {r.get('records')} ô (dùng --force để trích lại)")
             continue
         print(f"{name}: {r['chunks']} đoạn · {r['batches']} lần gọi · "
-              f"~{r['input_tokens']} token vào · ~{r['output_tokens']} token ra (ước tính)")
+              f"~{r['input_tokens']} token vào · ~{r['output_tokens']} token ra "
+              f"({'ước tính thô' if r.get('rough') else 'ước tính'})")
         if r["status"] == "done":
             print(f"  -> {r['records']} bản ghi tác động · bỏ {r['dropped']} mục sai id/hạng mục"
                   f" · hạ {r['downgraded']} trích dẫn không khớp xuống nhận định"

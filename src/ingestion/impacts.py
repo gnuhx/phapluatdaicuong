@@ -197,13 +197,26 @@ def estimate(chunks: list[Chunk], meta: dict[str, Any], groups: list[str],
              counter: Callable[[str], int] | None = None) -> dict[str, int]:
     """Tokens before spending them (card: estimate before running all 107 Điều)."""
     if counter is None:
-        from src.ingestion.embedder import count_tokens as counter
+        from src.llm.tokens import chat_counter
+
+        counter = chat_counter(None)
     chunks = usable(chunks)
     columns = columns_for(chunks)
     parts = batches(chunks)
     tokens = sum(counter(build_prompt(b, meta, groups, columns)) for b in parts)
     return {"chunks": len(chunks), "batches": len(parts), "input_tokens": tokens,
             "output_tokens": len(parts) * OUTPUT_TOKENS_PER_BATCH}
+
+
+def rough_estimate(chunks: list[Chunk], meta: dict[str, Any],
+                   groups: list[str]) -> dict[str, Any]:
+    """No tokenizer at hand (offline, encoding not cached): about 3 characters per token."""
+    chunks = usable(chunks)
+    columns = columns_for(chunks)
+    parts = batches(chunks)
+    chars = sum(len(build_prompt(b, meta, groups, columns)) for b in parts)
+    return {"chunks": len(chunks), "batches": len(parts), "input_tokens": chars // 3,
+            "output_tokens": len(parts) * OUTPUT_TOKENS_PER_BATCH, "rough": True}
 
 
 def extract_impacts(chunks: list[Chunk], meta: dict[str, Any], groups: list[str],
@@ -247,7 +260,11 @@ def run_for_document(source: str, repo, llm: BaseChatModel | None, force: bool =
         return {"status": "skipped", **previous}
     chunks = repo.list_chunks(source)
     meta = {"ten": doc.get("ten"), "so_hieu": doc.get("so_hieu")}
-    cost = estimate(chunks, meta, groups, counter)
+    try:
+        cost = estimate(chunks, meta, groups, counter)
+    except Exception as exc:  # e.g. tiktoken cannot download its encoding: never break the page
+        log.warning("token estimate failed, using a rough one: %s", exc)
+        cost = rough_estimate(chunks, meta, groups)
     if estimate_only:
         return {"status": "estimate", **cost}
     if llm is None:

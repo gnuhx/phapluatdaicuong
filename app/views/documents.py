@@ -25,6 +25,7 @@ from src.ingestion.loaders import SUPPORTED
 from src.ingestion.pipeline import prepare
 from src.ingestion.review_graph import build_ingest_graph, make_deps
 from src.llm.factory import MissingConfig, get_llm
+from src.llm.tokens import chat_counter
 from src.tools.document_service import DocumentError, strip_breadcrumb
 
 TYPES = ["BỘ LUẬT", "LUẬT", "NGHỊ ĐỊNH", "THÔNG TƯ", "QUYẾT ĐỊNH", "KHÁC"]
@@ -137,18 +138,23 @@ def charts(source: str, doc: dict) -> None:
 def extract(source: str, doc: dict, has_run: bool) -> None:
     """Costs money: show the token estimate first, run only on click."""
     try:
-        cost = run_for_document(source, get_repo(), None, estimate_only=True)
+        cost = run_for_document(source, get_repo(), None, estimate_only=True,
+                                counter=chat_counter(settings.chat_model))
     except ValueError as exc:
         st.info(str(exc))
         return
     label = "🔁 Trích lại tác động" if has_run else "🧮 Trích tác động (gọi LLM một lần)"
-    st.caption(f"Ước tính: {cost['batches']} lần gọi · ~{cost['input_tokens']:,} token vào · "
-               f"~{cost['output_tokens']:,} token ra ({settings.chat_model}). File không đổi "
-               "thì không trích lại.".replace(",", "."))
+    rough = " (ước tính thô, ~3 ký tự/token)" if cost.get("rough") else ""
+    tokens_in, tokens_out = (f"{cost[k]:,}".replace(",", ".")
+                             for k in ("input_tokens", "output_tokens"))
+    st.caption(f"Ước tính{rough}: {cost['batches']} lần gọi · ~{tokens_in} token vào · "
+               f"~{tokens_out} token ra ({settings.chat_model}). File không đổi thì không "
+               "trích lại.")
     if st.button(label, key=f"extract|{source}"):
         try:
             with st.spinner("Đang trích tác động theo từng Điều…"):
-                result = run_for_document(source, get_repo(), get_llm(settings), force=has_run)
+                result = run_for_document(source, get_repo(), get_llm(settings), force=has_run,
+                                          counter=chat_counter(settings.chat_model))
         except (MissingConfig, ValueError) as exc:
             st.error(str(exc))
             return

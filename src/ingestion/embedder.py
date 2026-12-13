@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from functools import lru_cache
 
 import openai
 from langchain_core.embeddings import Embeddings
@@ -16,19 +15,10 @@ from tenacity import (
     wait_exponential,
 )
 
+from src.llm.tokens import count_tokens
+
 log = logging.getLogger(__name__)
 RETRYABLE = (openai.RateLimitError, openai.APIConnectionError, openai.InternalServerError)
-
-
-@lru_cache
-def _encoding():
-    import tiktoken
-
-    return tiktoken.get_encoding("cl100k_base")
-
-
-def count_tokens(text: str) -> int:
-    return len(_encoding().encode(text))
 
 
 class BatchEmbedder:

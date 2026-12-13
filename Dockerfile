@@ -29,6 +29,12 @@ RUN mkdir -p src && touch src/__init__.py \
     && pip install . && pip uninstall -y tro-ly-van-ban-phap-luat \
     && rm -rf src build *.egg-info
 
+# tiktoken downloads its encodings on first use: bake them in so containers count tokens
+# offline (D-027). cl100k_base = embeddings, o200k_base = gpt-5* chat models.
+ENV TIKTOKEN_CACHE_DIR=/opt/tiktoken
+RUN python -c "import tiktoken; [tiktoken.get_encoding(e) for e in ('cl100k_base', 'o200k_base')]" \
+    && chmod -R a+rX /opt/tiktoken
+
 COPY src ./src
 COPY app ./app
 COPY mcp_server ./mcp_server

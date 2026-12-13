@@ -17,6 +17,24 @@ def raw_file(name: str) -> Path:
     return path
 
 
+class FakeEncoding:
+    """Stands in for a tiktoken encoding: one token per word, nothing to download."""
+
+    def __init__(self, name):
+        self.name = name
+
+    def encode(self, text):
+        return text.split()
+
+
+@pytest.fixture(autouse=True)
+def offline_tokens(monkeypatch):
+    """tiktoken downloads its encodings on first use: never let a test touch the network."""
+    from src.llm import tokens
+
+    monkeypatch.setattr(tokens, "_load", FakeEncoding)
+
+
 @pytest.fixture(scope="session")
 def settings() -> Settings:
     return Settings(_env_file=None)  # never read the real .env in tests
