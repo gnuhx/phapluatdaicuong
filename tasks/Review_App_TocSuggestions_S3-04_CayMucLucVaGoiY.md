@@ -20,5 +20,5 @@
 
 ## Kết quả (2026-12-12)
 
-- File: `app/views/documents.py` (tab 📚), `src/agents/presenter.py` (`toc_groups`, `suggestion_tiers`)
+- File: `app/views/documents.py` (tab 📚), `src/application/research/presenter.py` (`toc_groups`, `suggestion_tiers`)
 - `st.chat_input` không điền sẵn được, nên dùng ô soạn sẵn (`st.text_area` + Gửi/Huỷ) phía trên ô chat (D-020)

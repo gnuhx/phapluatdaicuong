@@ -21,5 +21,5 @@
 
 ## Kết quả (2026-12-12)
 
-- File: `src/retrieval/conversation_store.py`, `src/core/interfaces.py` (`ConversationStore`), `src/agents/session.py`
+- File: `src/infrastructure/persistence/mongo/conversations.py`, `src/domain/ports.py` (`ConversationStore`), `src/application/research/session.py`
 - Đã chạy thử trên Atlas: tạo, ghi, đọc lịch sử, xoá 1 cuộc chat tạm

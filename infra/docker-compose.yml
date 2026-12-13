@@ -62,6 +62,6 @@ services:
       MONGODB_URI: ""
       OPENAI_API_KEY: ""
     entrypoint: ["sh", "-c"]
-    command: ["ruff check --no-cache . && pytest -q -p no:cacheprovider"]
+    command: ["ruff check --no-cache . && lint-imports && pytest -q -p no:cacheprovider"]
     profiles: ["tools"]
 

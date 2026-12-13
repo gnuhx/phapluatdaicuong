@@ -21,5 +21,5 @@
 
 ## Kết quả (2026-12-12)
 
-- File: `src/agents/multi_agent.py`, `src/agents/contracts.py`, `src/agents/prompts.py`, `src/agents/events.py`, `app/render.py`
+- File: `src/application/research/multi_agent.py`, `src/domain/contracts.py`, `src/application/research/prompts.py`, `src/application/research/events.py`, `app/render.py`
 - Chạy thật 2026-12-12 ("Bị bắt OT quá nhiều thì sao?"): Researcher 1 lần search → handoff 1 phát hiện + 2 chỗ thiếu nguồn → Writer trích Điều 107 của 45/2019/QH14, verify qua; 9,0k token, 10 s

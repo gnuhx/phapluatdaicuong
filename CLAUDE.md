@@ -10,27 +10,32 @@ hiển thị quá trình suy luận khi demo live, và vấn đáp về kiến t
 
 ## Stack (đã chốt, không tự đổi)
 - Python 3.11+, LangGraph + langchain-core, langchain-openai
-- LLM + embedding: OpenAI qua `src/llm/factory.py` (đổi model chỉ bằng `.env`)
+- LLM + embedding: OpenAI qua `src/infrastructure/llm/factory.py` (đổi model chỉ bằng `.env`)
 - Vector store + dữ liệu: **MongoDB Atlas** (Vector Search `$vectorSearch`). KHÔNG dùng Chroma.
   Collections: `documents`, `chunks` (text + embedding + metadata), `manifest`, `conversations`
 - UI: **Streamlit** (multipage: Chat, Tài liệu, Chunk inspector). React chỉ là Phase 2 trong backlog.
 - Bonus: Fusion RAG (multi-query + RRF), MCP server (FastMCP + langchain-mcp-adapters), multi-agent Researcher → Writer → Verify
 - Deploy: Docker Compose trên EC2, file gốc trên S3, secrets ở SSM
 
-## Kiến trúc (Ports & Adapters)
+## Kiến trúc (Clean Architecture: domain / application / infrastructure, D-029)
 ```
-src/core/        models + interfaces (Protocol). Không import langchain, pymongo
-src/ingestion/   loaders, chunkers (luật theo Điều/Khoản; fallback Markdown/Recursive), pipeline ingest()
-src/retrieval/   MongoVectorRepository, VectorRetriever, FusionRetriever
-src/tools/       DocumentService (Python thuần) + langchain_tools.py (adapter)
-src/agents/      state, prompts, single_agent (ReAct), multi_agent, contracts, verify
-src/llm/         factory.py
-app/             streamlit_app.py + pages/
-mcp_server/      FastMCP bọc DocumentService
-scripts/         ingest.py (--preview), run_queries.py
+src/domain/          models, ports (Protocol), errors, text, contracts, citations, impacts (luật thuần)
+  legal/             detect, cleaner, tables, quality, land_use, chunkers (cắt theo Điều/Khoản)
+src/application/     use case, KHÔNG đọc DB/file/HTTP trực tiếp, KHÔNG import Settings
+  ingestion/         pipeline (prepare/ingest), review_graph (3 điểm duyệt), groups, suggestions, impacts
+  research/          single_agent (ReAct), multi_agent, verify, state, prompts, session, presenter, events
+  documents/         DocumentService, fusion (RRF), query_rewriter, charts
+src/infrastructure/  adapter: persistence/mongo (context + store), llm (factory, embedder, tokens, usage),
+                     documents (loaders, ocr, reader, fallback_chunker), tools (langchain, mcp_client), settings.py
+src/bootstrap.py     composition root: nơi DUY NHẤT trong src/ tạo class cụ thể
+app/                 Streamlit (streamlit_app.py + views/)     ┐ điểm vào, nằm ngoài src/,
+mcp_server/          FastMCP bọc DocumentService               │ chỉ lấy adapter qua src.bootstrap
+scripts/             ingest.py (--preview), run_queries.py...  ┘
 tests/
 ```
-Phụ thuộc chỉ đi một chiều: app → agents → tools → retrieval → core.
+Phụ thuộc: bootstrap → application → domain; infrastructure → domain. Domain cấm pymongo, langchain*,
+langgraph, openai, pymupdf, cv2, numpy, plotly. Kiểm bằng `lint-imports` (pyproject) + `tests/test_imports.py`.
+Thêm adapter mới: Protocol trong `src/domain/ports.py`, class trong `src/infrastructure/`, nối trong `src/bootstrap.py`.
 
 ## Tài liệu chuẩn (đọc trước khi làm phần liên quan)
 - Giao diện: `docs/streamlit-prototype.html`. Bật nút "Hiện component" để thấy tên hàm `st.*` cho từng phần tử.
@@ -41,7 +46,7 @@ Phụ thuộc chỉ đi một chiều: app → agents → tools → retrieval �
 ## Luật làm việc
 1. **Không đọc, in, hay commit `.env`** hay bất kỳ secret nào. Chỉ sửa `.env.example`.
 2. Test không gọi OpenAI hay MongoDB thật: dùng mock hoặc `--preview`. Chỉ gọi API thật khi được yêu cầu.
-3. Trước khi coi một card là xong: `pytest -q` và `ruff check .` phải qua.
+3. Trước khi coi một card là xong: `pytest -q`, `ruff check .` và `lint-imports` phải qua.
 4. Mỗi card: một commit, message dạng `feat(sprint1): <tên card>`.
 5. Quyết định kỹ thuật quan trọng (chọn thư viện, tham số, đánh đổi) → ghi vào `DECISIONS.md`, kèm lý do.
 6. Docstring của tool viết kỹ: LLM chọn tool dựa vào đó.

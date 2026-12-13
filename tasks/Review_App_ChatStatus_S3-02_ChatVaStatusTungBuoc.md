@@ -21,5 +21,5 @@
 
 ## Kết quả (2026-12-12)
 
-- File: `app/views/chat.py`, `app/render.py`, `src/agents/session.py` (`ChatTurn`, `run_stats`)
+- File: `app/views/chat.py`, `app/render.py`, `src/application/research/session.py` (`ChatTurn`, `run_stats`)
 - Chạy xong thì `st.rerun()` để vẽ lại từ DB: lịch sử ở sidebar cập nhật, key của nút ổn định

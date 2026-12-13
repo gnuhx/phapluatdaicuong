@@ -20,7 +20,7 @@
 
 ## Kết quả (2026-12-12)
 
-- File: `src/agents/single_agent.py`, `state.py`, `prompts.py`, `scripts/ask.py`, `tests/test_agent.py`
+- File: `src/application/research/single_agent.py`, `state.py`, `prompts.py`, `scripts/ask.py`, `tests/test_agent.py`
 - Tối đa 6 vòng tool rồi buộc trả lời; `recursion_limit = 30` là chốt chặn cứng (D-015)
 - Chạy thật 3 câu (B2, C3, E1): đều đúng. B2 tìm riêng luật và sổ tay rồi so sánh; C3 không bị dòng prompt injection "100 ngày" lừa; E1 ra 687,37 ha kèm cảnh báo bản scan
 - Chạy thử: `.venv/bin/python scripts/ask.py "Phép năm của công ty có cao hơn luật không?"`

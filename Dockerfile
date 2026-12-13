@@ -49,6 +49,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 CMD ["streamlit", "run", "app/streamlit_app.py"]
 
 FROM base AS dev
-RUN pip install "pytest>=8" "ruff>=0.6"
+RUN pip install "pytest>=8" "ruff>=0.6" "import-linter>=2.1"
 COPY pyproject.toml ./
 COPY tests ./tests

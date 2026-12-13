@@ -9,9 +9,9 @@
 
 ## Acceptance criteria
 
-- [x] LLM viết lại câu hỏi thành 4 biến thể dùng từ ngữ pháp lý (`src/tools/query_rewriter.py`)
+- [x] LLM viết lại câu hỏi thành 4 biến thể dùng từ ngữ pháp lý (`src/application/documents/query_rewriter.py`)
 - [x] Search song song (`asyncio.gather` + `asyncio.to_thread`), embed 5 câu trong 1 lần gọi
-- [x] RRF: điểm = Σ 1/(60 + hạng), lấy top-k (`src/retrieval/fusion.py`)
+- [x] RRF: điểm = Σ 1/(60 + hạng), lấy top-k (`src/application/documents/fusion.py`)
 - [x] Trả về cả các biến thể (`bien_the`) để UI hiển thị (🔀 trong khung suy luận)
 - [x] Demo: bật/tắt với câu văn nói "bị bắt OT quá nhiều" (chạy thật bằng `scripts/ask.py`, có và không có `--fusion`)
 
@@ -21,7 +21,7 @@
 
 ## Kết quả (2026-12-12)
 
-- File: `src/retrieval/fusion.py`, `src/tools/query_rewriter.py`, `src/tools/document_service.py`, `src/agents/events.py`
+- File: `src/application/documents/fusion.py`, `src/application/documents/query_rewriter.py`, `src/application/documents/document_service.py`, `src/application/research/events.py`
 - Sửa kèm lỗi top-k: tool khai báo `k=5` nên slider không có tác dụng (D-021)
 - Chạy thật 2026-12-12, câu "Bị bắt OT quá nhiều thì sao?" (khoảng $0,03 cho cả 3 cấu hình):
   - Tắt Fusion: 1 lần search, top D107 (0,81) → D98 → D114; 8,7k token
