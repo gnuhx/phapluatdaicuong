@@ -103,3 +103,25 @@ def test_embedder_reports_progress_per_batch():
     embedder.on_progress = lambda done, total: seen.append((done, total))
     embedder.embed(["a", "b", "c"])
     assert seen == [(2, 3), (3, 3)]
+
+
+def test_charts_are_saved_with_the_answer_and_never_break_it(repo):  # noqa: F811
+    store = FakeConversationStore()
+    asked = []
+
+    def charts(ids):
+        asked.append(ids)
+        return {"impacts": [{"rows": ["Người dưới 18 tuổi"]}]}
+
+    graph, _ = graph_for(repo, script(), [draft(("Từ đủ 16 tuổi", [K1]))])
+    list(ChatTurn(graph, store, "t1", "Câu 1?", charts=charts))
+    assert asked == [[K1]]  # looked up by the cited chunk ids
+    assert store.get("t1")["messages"][1]["charts"]["impacts"][0]["rows"] == ["Người dưới 18 tuổi"]
+
+    def broken(ids):
+        raise RuntimeError("db down")
+
+    graph, _ = graph_for(repo, script(), [draft(("Từ đủ 16 tuổi", [K1]))])
+    list(ChatTurn(graph, store, "t2", "Câu 1?", charts=broken))
+    bot = store.get("t2")["messages"][1]
+    assert bot["answer"] and "charts" not in bot

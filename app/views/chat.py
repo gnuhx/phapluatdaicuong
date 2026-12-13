@@ -8,7 +8,7 @@ import uuid
 import streamlit as st
 
 from app import render
-from app.common import ask, get_agent, get_repo, get_store, options, settings
+from app.common import ask, get_agent, get_charts, get_repo, get_store, options, settings
 from src.agents.presenter import meta_line, suggestion_tiers
 from src.agents.session import ChatTurn
 from src.llm.factory import MissingConfig
@@ -73,7 +73,9 @@ def run(question: str) -> None:
     with st.chat_message("user"):
         st.markdown(question)
     with st.chat_message("assistant"):
-        turn = ChatTurn(graph, store, st.session_state.thread_id, question, opts)
+        charts = get_charts()
+        turn = ChatTurn(graph, store, st.session_state.thread_id, question, opts,
+                        charts=charts.for_answer if charts else None)
         with st.status("Đang suy luận…", expanded=True) as status:
             draw = render.StepWriter()
             for ev in turn:

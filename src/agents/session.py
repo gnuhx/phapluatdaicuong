@@ -6,7 +6,8 @@ can do the same behind an SSE endpoint.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import logging
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -14,6 +15,9 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
 from src.agents.events import AgentEvent, stream_events
 from src.core.interfaces import ConversationStore
+
+log = logging.getLogger(__name__)
+ChartLookup = Callable[[list[str]], dict[str, Any]]  # cited chunk ids -> chart payload
 
 LLM_NODES = {"agent", "researcher", "answer", "writer"}  # a "thought" here = one model call
 
@@ -51,8 +55,9 @@ class ChatTurn:
     """Iterate to get AgentEvents live; afterwards `message` holds what was saved."""
 
     def __init__(self, graph, store: ConversationStore, thread_id: str, question: str,
-                 options: TurnOptions | None = None):
+                 options: TurnOptions | None = None, charts: ChartLookup | None = None):
         self.graph, self.store, self.thread_id = graph, store, thread_id
+        self.charts = charts
         self.question, self.options = question, options or TurnOptions()
         self.message: dict[str, Any] | None = None
 
@@ -80,7 +85,20 @@ class ChatTurn:
         self.message = {"role": "assistant", "answer": answer, "steps": steps,
                         "meta": {"mode": o.mode, "fusion": o.fusion, "k": o.k,
                                  **run_stats(steps)}}
+        chart = self._charts(answer)
+        if chart:
+            self.message["charts"] = chart  # saved with the message: history redraws it
         self.store.append(self.thread_id, self.message)
+
+    def _charts(self, answer: dict[str, Any] | None) -> dict[str, Any]:
+        """Look up precomputed charts for the cited chunks. Never breaks the answer."""
+        if not (self.charts and answer):
+            return {}
+        try:
+            return self.charts([c["id"] for c in answer.get("can_cu") or []])
+        except Exception as exc:  # charts are extra: a database hiccup must not lose the answer
+            log.warning("chart lookup failed: %s", exc)
+            return {}
 
     def _has_state(self, config: dict) -> bool:
         """True when the checkpointer already remembers this thread."""

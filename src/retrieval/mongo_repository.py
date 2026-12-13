@@ -44,6 +44,8 @@ class MongoVectorRepository:
                 pass  # already exists
         self.db.chunks.create_index([("metadata.so_hieu", 1), ("metadata.path", 1)])
         self.db.chunks.create_index("metadata.source")
+        self.db.impacts.create_index("chunk_id")
+        self.db.impacts.create_index("source")
         existing = {i["name"] for i in self.db.chunks.list_search_indexes()}
         if VECTOR_INDEX not in existing:
             fields = [{"type": "vector", "path": "embedding",
@@ -152,6 +154,27 @@ class MongoVectorRepository:
         rows = self.db.chunks.find({"metadata.source": source}, {"embedding": 0})
         return sorted((Chunk(r["_id"], r["text"], r["metadata"]) for r in rows),
                       key=lambda c: _natural(c.id))
+
+    # ---- impact matrix (heatmap) ------------------------------------------------
+
+    def save_impacts(self, source: str, run: dict[str, Any],
+                     records: list[dict[str, Any]]) -> None:
+        """Replace the impacts of one document; `impact_runs` keeps columns, groups and hash."""
+        self.db.impacts.delete_many({"source": source})
+        if records:
+            self.db.impacts.insert_many([{**r, "source": source,
+                                          "so_hieu": run.get("so_hieu")} for r in records])
+        self.db.impact_runs.replace_one({"_id": source}, {"_id": source, **run}, upsert=True)
+
+    def impact_run(self, source: str) -> dict[str, Any] | None:
+        row = self.db.impact_runs.find_one({"_id": source})
+        return {"source": row.pop("_id"), **row} if row else None
+
+    def impacts(self, source: str) -> list[dict[str, Any]]:
+        return list(self.db.impacts.find({"source": source}, {"_id": 0}))
+
+    def impacts_for_chunks(self, ids: list[str]) -> list[dict[str, Any]]:
+        return list(self.db.impacts.find({"chunk_id": {"$in": list(ids)}}, {"_id": 0}))
 
     # ---- human review ----------------------------------------------------------
 

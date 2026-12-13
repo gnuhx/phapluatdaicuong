@@ -9,12 +9,22 @@ import pymupdf
 import streamlit as st
 from langgraph.types import Command
 
-from app.common import CHAT_PAGE, documents, get_repo, get_service, prefill, settings
+from app.charts import impact_section, land_use_section
+from app.common import (
+    CHAT_PAGE,
+    documents,
+    get_charts,
+    get_repo,
+    get_service,
+    prefill,
+    settings,
+)
 from src.agents.presenter import suggestion_tiers, toc_groups
+from src.ingestion.impacts import run_for_document
 from src.ingestion.loaders import SUPPORTED
 from src.ingestion.pipeline import prepare
 from src.ingestion.review_graph import build_ingest_graph, make_deps
-from src.llm.factory import MissingConfig
+from src.llm.factory import MissingConfig, get_llm
 from src.tools.document_service import DocumentError, strip_breadcrumb
 
 TYPES = ["BỘ LUẬT", "LUẬT", "NGHỊ ĐỊNH", "THÔNG TƯ", "QUYẾT ĐỊNH", "KHÁC"]
@@ -60,6 +70,14 @@ def browse() -> None:
     b.metric("Chunk", doc.get("so_chunk") or 0)
     c.metric("Số trang", doc.get("so_trang") or "—")
 
+    toc_tab, chart_tab = st.tabs(["📑 Mục lục & câu gợi ý", "📊 Biểu đồ"])
+    with chart_tab:
+        charts(source, doc)
+    with toc_tab:
+        toc_and_suggestions(source, doc, van_ban)
+
+
+def toc_and_suggestions(source: str, doc: dict, van_ban: str) -> None:
     toc_col, sug_col = st.columns([3, 2], gap="large")
     with toc_col:
         st.markdown("#### Mục lục")
@@ -85,6 +103,58 @@ def browse() -> None:
                     if st.button(q, key=f"sug|{source}|{label}|{i}", width="stretch"):
                         prefill(q)
                         st.switch_page(CHAT_PAGE)
+
+
+# ---- charts: numbers from tables (free) + impact matrix (LLM once per file version) ------
+
+def charts(source: str, doc: dict) -> None:
+    service = get_charts()
+    if service is None:
+        return
+    tables = service.tables(source)
+    for n, t in enumerate(tables):
+        land_use_section(t, f"doc|{source}|tbl{n}")
+        st.divider()
+
+    st.markdown("#### Tác động theo nhóm đối tượng")
+    matrix = service.impact_matrix(source)
+    repo = get_repo()
+    run = repo.impact_run(source)
+    if matrix:
+        impact_section(matrix, f"doc|{source}|imp")
+    elif run:
+        st.caption("Đã trích nhưng không có tác động nào tới các nhóm đã duyệt.")
+    if run:
+        st.caption(f"Trích lúc {run.get('at', '')[:16].replace('T', ' ')} · {run.get('records')}"
+                   f" ô dữ liệu · {run.get('batches')} lần gọi LLM · {run.get('downgraded')} "
+                   "trích dẫn không khớp nguyên văn đã hạ xuống Nhận định")
+        if run.get("failed_batches"):
+            st.warning(f"{run['failed_batches']} lần gọi LLM bị lỗi: ma trận còn thiếu, "
+                       "hãy chạy lại.")
+    extract(source, doc, bool(run))
+
+
+def extract(source: str, doc: dict, has_run: bool) -> None:
+    """Costs money: show the token estimate first, run only on click."""
+    try:
+        cost = run_for_document(source, get_repo(), None, estimate_only=True)
+    except ValueError as exc:
+        st.info(str(exc))
+        return
+    label = "🔁 Trích lại tác động" if has_run else "🧮 Trích tác động (gọi LLM một lần)"
+    st.caption(f"Ước tính: {cost['batches']} lần gọi · ~{cost['input_tokens']:,} token vào · "
+               f"~{cost['output_tokens']:,} token ra ({settings.chat_model}). File không đổi "
+               "thì không trích lại.".replace(",", "."))
+    if st.button(label, key=f"extract|{source}"):
+        try:
+            with st.spinner("Đang trích tác động theo từng Điều…"):
+                result = run_for_document(source, get_repo(), get_llm(settings), force=has_run)
+        except (MissingConfig, ValueError) as exc:
+            st.error(str(exc))
+            return
+        if result.get("unknown_groups"):
+            st.warning("Nhóm lạ đã vào hàng chờ duyệt: " + ", ".join(result["unknown_groups"]))
+        st.rerun()
 
 
 # ---- upload: ingest with 3 human checkpoints ----------------------------------------

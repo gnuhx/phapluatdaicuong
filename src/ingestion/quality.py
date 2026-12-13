@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from src.core.text import fold  # noqa: F401  (re-exported: used across ingestion)
+
 THRESHOLD = 0.6
 MIN_LETTERS = 60  # too little text to judge
 
@@ -13,12 +15,6 @@ _SYLLABLE = re.compile(
     r"^(?:ngh|ng|nh|ch|gh|gi|kh|ph|qu|th|tr|[bcdghklmnprstvx])?"
     r"[aeiouy]{1,3}(?:ng|nh|ch|[cmnpt])?$"
 )
-
-
-def fold(text: str) -> str:
-    """Lowercase, no diacritics: 'Điều' -> 'dieu'."""
-    text = unicodedata.normalize("NFD", text.lower().replace("đ", "d"))
-    return "".join(c for c in text if not unicodedata.combining(c))
 
 
 def text_quality(text: str) -> float:

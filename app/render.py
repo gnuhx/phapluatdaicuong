@@ -128,5 +128,8 @@ def answer(ans: dict[str, Any] | None, key: str) -> None:
 
 
 def assistant_message(msg: dict[str, Any], key: str) -> None:
+    from app.charts import answer_charts
+
     steps_box(msg.get("steps") or [], msg.get("meta"))
     answer(msg.get("answer"), key)
+    answer_charts(msg.get("charts"), key)

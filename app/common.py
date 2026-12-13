@@ -64,6 +64,15 @@ def get_service():
     return DocumentService(get_repo(), BatchEmbedder(get_embeddings(settings)), settings.top_k)
 
 
+@st.cache_resource
+def get_charts():
+    """Chart data (impact matrix, land-use tables); None without MongoDB."""
+    from src.tools.charts import ChartService
+
+    repo = get_repo()
+    return ChartService(repo) if repo else None
+
+
 @st.cache_data(ttl=60, show_spinner=False)
 def documents() -> list[dict[str, Any]]:
     repo = get_repo()
