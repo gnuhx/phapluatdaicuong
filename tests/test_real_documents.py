@@ -2,8 +2,8 @@
 
 import pytest
 
-from src.ingestion.loaders import load
-from src.ingestion.pipeline import prepare
+from src.bootstrap import prepare
+from src.infrastructure.documents.loaders import load
 from tests.conftest import raw_file
 
 

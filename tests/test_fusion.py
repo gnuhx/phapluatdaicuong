@@ -5,12 +5,12 @@ import json
 
 import pytest
 
-from src.agents.events import _summarize
-from src.core.models import Chunk, SearchHit
-from src.retrieval.fusion import RRF_K, FusionRetriever, rrf, run_sync
-from src.tools.document_service import DocumentService
-from src.tools.query_rewriter import Variants, make_rewriter
-from tests.conftest import FakeRepo
+from src.application.documents.document_service import DocumentService
+from src.application.documents.fusion import RRF_K, FusionRetriever, rrf, run_sync
+from src.application.documents.query_rewriter import Variants, make_rewriter
+from src.application.research.events import _summarize
+from src.domain.models import Chunk, SearchHit
+from tests.conftest import FakeChunkStore, FakeStores
 from tests.test_document_service import BLHS, chunk
 
 
@@ -35,20 +35,23 @@ class IndexEmbedder:
         return [[float(i)] for i in range(len(texts))]
 
 
-class RankingRepo(FakeRepo):
+class RankingChunks(FakeChunkStore):
+    def search(self, vector, k, filters=None):
+        self.db.calls.append((vector[0], k, filters))
+        return self.db.rankings[int(vector[0])][:k]
+
+
+class RankingRepo(FakeStores):
     def __init__(self, rankings):
         super().__init__()
         self.rankings, self.calls = rankings, []
-
-    def search(self, vector, k, filters=None):
-        self.calls.append((vector[0], k, filters))
-        return self.rankings[int(vector[0])][:k]
+        self.chunk_store = RankingChunks(self)
 
 
 def test_retriever_embeds_once_searches_each_phrasing_and_fuses():
     repo = RankingRepo([[hit("a"), hit("b")], [hit("b"), hit("c")], [hit("b")]])
     embedder = IndexEmbedder()
-    fusion = FusionRetriever(repo, embedder, lambda q: ["biến thể 1", "biến thể 2", q])
+    fusion = FusionRetriever(repo.chunk_store, embedder, lambda q: ["biến thể 1", "biến thể 2", q])
     result = fusion.search("bị bắt OT quá nhiều", 2, {"source": "x"})
     assert result.variants == ["biến thể 1", "biến thể 2"]  # the original is not repeated
     assert embedder.batches == [["bị bắt OT quá nhiều", "biến thể 1", "biến thể 2"]]
@@ -72,8 +75,9 @@ def test_document_service_fusion_output_has_variants_and_exact_article():
     repo.chunks[d12.id] = d12
     repo.rankings = [[SearchHit(d12, 0.8)], [SearchHit(d12, 0.7)]]
     repo.doc_rows = {"blhs.pdf": {"so_hieu": BLHS, "ten": "Bộ luật Hình sự"}}
-    service = DocumentService(repo, IndexEmbedder(),
-                              fusion=FusionRetriever(repo, IndexEmbedder(), lambda q: ["tuổi"]))
+    service = DocumentService(repo.chunk_store, repo.catalog, IndexEmbedder(),
+                              fusion=FusionRetriever(repo.chunk_store, IndexEmbedder(),
+                                                     lambda q: ["tuổi"]))
     out = service.search_documents("Điều 12 nói gì")
     assert out["bien_the"] == ["tuổi"]
     assert [h["id"] for h in out["ket_qua"]] == [d12.id] and out["ket_qua"][0]["khop_so_dieu"]
@@ -84,7 +88,8 @@ def test_document_service_fusion_output_has_variants_and_exact_article():
 
 def test_plain_mode_output_is_unchanged_list():
     repo = RankingRepo([[hit("faq::C1")]])
-    out = DocumentService(repo, IndexEmbedder()).search_documents("giờ làm việc")
+    service = DocumentService(repo.chunk_store, repo.catalog, IndexEmbedder())
+    out = service.search_documents("giờ làm việc")
     assert isinstance(out, list) and out[0]["id"] == "faq::C1"
 
 
@@ -113,3 +118,45 @@ def test_rewriter_cleans_dedupes_and_caps():
 
 def test_rewriter_failure_falls_back_to_plain_query():
     assert make_rewriter(FakeLLM(error=RuntimeError("down")))("x") == []
+
+
+# ---- "kho thiếu" only after a legal-term retry (Sprint 7) ----------------------------------
+
+D12 = f"{BLHS}::D12"
+
+
+def weak_then_strong(weak, strong):
+    """Plain search: query 0 -> weak hit. Retry: rewrites are queries 1.. -> strong hit."""
+    repo = RankingRepo([[hit("faq::C1", weak)], [SearchHit(chunk(D12, ["Điều 12"], "Điều 12. "
+                                                                  "Tuổi chịu TNHS"), strong)]])
+    rewrites = []
+
+    def rewriter(q):
+        rewrites.append(q)
+        return ["tuổi chịu trách nhiệm hình sự"]
+
+    retry = FusionRetriever(repo.chunk_store, IndexEmbedder(), rewriter)
+    service = DocumentService(repo.chunk_store, repo.catalog, IndexEmbedder(), retry=retry,
+                              weak_score=0.7)
+    return service, rewrites
+
+
+def test_weak_everyday_question_is_retried_in_legal_terms():
+    service, rewrites = weak_then_strong(weak=0.6, strong=0.82)
+    out = service.search_documents("trẻ 5 tuổi gây tai nạn rồi bỏ trốn")
+    assert rewrites == ["trẻ 5 tuổi gây tai nạn rồi bỏ trốn"]
+    assert out["bien_the"] == ["tuổi chịu trách nhiệm hình sự"]
+    assert D12 in [h["id"] for h in out["ket_qua"]] and "thuật ngữ pháp lý" in out["ghi_chu"]
+    assert "kho_co_the_thieu" not in out
+
+
+def test_still_weak_after_retry_flags_a_possible_gap():
+    service, _ = weak_then_strong(weak=0.6, strong=0.62)
+    out = service.search_documents("bồi thường khi con nhỏ gây tai nạn")
+    assert out["kho_co_the_thieu"] is True and "kho có thể không có" in out["ghi_chu"]
+
+
+def test_strong_search_is_not_retried_and_stays_a_list():
+    service, rewrites = weak_then_strong(weak=0.9, strong=0.95)
+    out = service.search_documents("nghỉ phép năm")
+    assert isinstance(out, list) and not rewrites  # no extra LLM call

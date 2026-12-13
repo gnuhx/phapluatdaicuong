@@ -6,32 +6,19 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from src.config.settings import ROOT, Settings
-from src.tools.document_service import DocumentService
-from tests.conftest import FakeConversationStore, FakeEmbedder, FakeRepo, raw_file
+from src.application.documents.document_service import DocumentService
+from src.infrastructure.settings import ROOT, Settings
+from tests.conftest import FakeConversationStore, FakeEmbedder, FakeStores, raw_file
 from tests.test_agent import BLHS, K1, ScriptedModel, ai, call, chunk, draft
 
 APP = str(ROOT / "app" / "streamlit_app.py")
 
 
-class UiRepo(FakeRepo):
-    def get_document(self, source):
-        row = self.doc_rows.get(source)
-        return {"source": source, **row} if row else None
-
-    def all_suggestions(self):
-        return [{**s, "source": src} for src, d in self.doc_rows.items()
-                for s in d.get("suggestions", [])]
-
-    def list_chunks(self, source):
-        return [c for c in self.chunks.values() if c.metadata["source"] == source]
-
-
 @pytest.fixture
 def ui(monkeypatch):
-    monkeypatch.setattr("src.config.settings.get_settings", lambda: Settings(_env_file=None))
+    monkeypatch.setattr("src.bootstrap.get_settings", lambda: Settings(_env_file=None))
     common = importlib.import_module("app.common")
-    repo = UiRepo()
+    repo = FakeStores()
     for c in [chunk(K1, ["Chương V", "Điều 12", "Khoản 1"], "1. Người từ đủ 16 tuổi trở lên"),
               chunk(f"{BLHS}::D20", ["Chương V", "Điều 20"], "Điều 20. Sự kiện bất ngờ")]:
         repo.chunks[c.id] = c
@@ -49,26 +36,28 @@ def ui(monkeypatch):
                 for _ in range(3)])
 
     def agent(mode, fusion, k):
-        from src.agents.multi_agent import build_multi_agent
-        from src.agents.single_agent import build_researcher
-        from src.tools.langchain_tools import make_tools
+        from src.application.research.multi_agent import build_multi_agent
+        from src.application.research.single_agent import build_researcher
+        from src.infrastructure.tools.langchain_tools import make_tools
 
         built.append((mode, fusion, k))
-        tools = make_tools(DocumentService(repo, FakeEmbedder(), k))
+        tools = make_tools(DocumentService(repo.chunk_store, repo.catalog, FakeEmbedder(), k))
         build = build_multi_agent if mode == "multi" else build_researcher
-        return build(model, tools, repo, common.get_checkpointer())
+        return build(model, tools, repo.chunk_store, common.get_checkpointer())
 
     built = []
     repo.built = built  # graphs the app asked for: (mode, fusion, k)
 
     monkeypatch.setattr(common, "settings", Settings(_env_file=None))
-    monkeypatch.setattr(common, "get_repo", lambda: repo)
+    monkeypatch.setattr(common, "get_stores", lambda: repo)
     monkeypatch.setattr(common, "get_store", lambda: store)
     monkeypatch.setattr(common, "get_agent", agent)
-    monkeypatch.setattr(common, "get_service", lambda: DocumentService(repo, FakeEmbedder()))
-    from src.tools.charts import ChartService
+    monkeypatch.setattr(common, "get_service",
+                        lambda: DocumentService(repo.chunk_store, repo.catalog, FakeEmbedder()))
+    from src.application.documents.charts import ChartService
 
-    monkeypatch.setattr(common, "get_charts", lambda: ChartService(repo))
+    monkeypatch.setattr(common, "get_charts",
+                        lambda: ChartService(repo.impact_store, repo.chunk_store))
     st.cache_data.clear()
     return repo, store, model
 
@@ -95,7 +84,7 @@ def test_question_runs_agent_shows_steps_answer_and_saves(ui):
     (conv,) = store.rows.values()
     assert [m["role"] for m in conv["messages"]] == ["user", "assistant"]
     page = texts(at)
-    assert "Theo văn bản" in page and "Người từ đủ 16 tuổi chịu TNHS [1]" in page
+    assert "Theo tài liệu trong kho" in page and "Người từ đủ 16 tuổi chịu TNHS [1]" in page
     assert any("Nhận định" in i.value for i in at.info)
     assert not at.warning  # empty "Cần thêm nguồn" block is hidden
     assert [e.label for e in at.expander] == ["[1] Điều 12 khoản 1 · 100/2015/QH13"]
@@ -118,9 +107,60 @@ def test_delete_and_new_chat(ui):
     _, store, _ = ui
     at = AppTest.from_file(APP, default_timeout=30).run()
     at.chat_input[0].set_value("Câu 1?").run()
+    (thread,) = store.rows
+    common = importlib.import_module("app.common")
+    assert list(common.get_checkpointer().list({"configurable": {"thread_id": thread}}))
     next(b for b in at.sidebar.button if b.label.startswith("🗑")).click().run()
+    assert store.rows  # nothing is deleted before the confirmation
+    assert "«Câu 1?»" in texts(at)
+    at.button(key="confirm_delete").click().run()
     assert not store.rows and not at.exception
     assert "Bao nhiêu tuổi chịu TNHS?" in [b.label for b in at.button]  # welcome again
+    for key in (thread, f"{thread}:multi"):  # the agent forgot it too (both modes, D-023)
+        assert not list(common.get_checkpointer().list({"configurable": {"thread_id": key}}))
+
+
+def test_delete_one_chat_from_history_without_opening_it(ui):
+    _, store, _ = ui
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.chat_input[0].set_value("Câu 1?").run()
+    at.sidebar.button[0].click().run()  # ➕ new chat: the first one is no longer open
+    at.chat_input[0].set_value("Câu 2?").run()
+    first = next(t for t, r in store.rows.items() if r["title"] == "Câu 1?")
+    at.sidebar.button(key=f"del|{first}").click().run()
+    at.button(key="confirm_delete").click().run()
+    assert [r["title"] for r in store.rows.values()] == ["Câu 2?"] and not at.exception
+    assert "Câu 2?" in texts(at)  # the open chat stays on screen
+
+
+def test_cancel_in_confirmation_keeps_everything(ui):
+    _, store, _ = ui
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.chat_input[0].set_value("Câu 1?").run()
+    (thread,) = store.rows
+    at.sidebar.button(key=f"del|{thread}").click().run()
+    at.button(key="cancel_delete").click().run()
+    assert list(store.rows) == [thread] and not at.exception
+    assert not [b for b in at.button if b.key == "confirm_delete"]  # dialog closed
+
+
+def test_delete_all_needs_the_admin_token(ui, monkeypatch):
+    _, store, _ = ui
+    common = importlib.import_module("app.common")
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.chat_input[0].set_value("Câu 1?").run()
+    keys = [b.key for b in at.sidebar.button]
+    assert "del_all" not in keys and not at.sidebar.text_input  # no ADMIN_TOKEN: no admin UI
+
+    monkeypatch.setattr(common, "settings", Settings(_env_file=None, admin_token="s3cret"))
+    at.run()
+    at.sidebar.text_input(key="admin_input").set_value("sai").run()
+    assert "del_all" not in [b.key for b in at.sidebar.button]
+    at.sidebar.text_input(key="admin_input").set_value("s3cret").run()
+    at.sidebar.button(key="del_all").click().run()
+    assert "toàn bộ 1 cuộc chat" in texts(at) and store.rows
+    at.button(key="confirm_delete").click().run()
+    assert not store.rows and not at.exception
 
 
 def test_documents_page_toc_and_suggestion_prefills_chat(ui):
@@ -169,7 +209,8 @@ def test_upload_tab_preview_flow(ui):
 def test_pending_groups_can_be_approved_or_rejected(ui):
     repo, _, _ = ui
     repo.taxonomy["BỘ LUẬT"] = ["Người phạm tội"]
-    repo.add_pending_groups("BỘ LUẬT", ["Người lao động", "Người nghỉ phép"], "labor.md")
+    repo.taxonomy_repo.add_pending_groups("BỘ LUẬT", ["Người lao động", "Người nghỉ phép"],
+                                          "labor.md")
 
     at = documents_page()
     assert not at.exception
@@ -184,7 +225,7 @@ def test_pending_groups_can_be_approved_or_rejected(ui):
 
 
 def test_multi_agent_mode_shows_three_boxes_and_handoff_json(ui):
-    from src.agents.contracts import Finding, ResearchNotes
+    from src.domain.contracts import Finding, ResearchNotes
 
     repo, store, model = ui
     model.drafts = [ResearchNotes(findings=[Finding(noi_dung="Từ đủ 16 tuổi", can_cu=[K1])],
@@ -217,7 +258,7 @@ def seed_impacts(repo):
     run = {"so_hieu": BLHS, "ten": "BỘ LUẬT HÌNH SỰ 2015", "sha256": "x",
            "groups": ["Người dưới 18 tuổi", "Pháp nhân thương mại"], "columns": ["Chương V"],
            "records": 1, "batches": 1, "downgraded": 0, "at": "2026-12-13T10:00:00"}
-    repo.save_impacts("blhs.pdf", run, [{
+    repo.impact_store.save_impacts("blhs.pdf", run, [{
         "chunk_id": K1, "vi_tri": "Chương V > Điều 12 > Khoản 1",
         "doi_tuong": "Người dưới 18 tuổi", "hang_muc": "Chương V", "tac_dong": "ca_hai",
         "nguon": "van_ban", "trich": "Người từ đủ 16 tuổi trở lên",
@@ -258,3 +299,102 @@ def test_documents_chart_tab_shows_heatmap_and_estimate(ui):
     assert not at.exception
     assert len(at.get("plotly_chart")) == 1
     assert any(b.label == "🔁 Trích lại tác động" for b in at.button)
+
+
+def test_only_admin_can_delete_a_document_after_typing_its_name(ui, monkeypatch):
+    repo, _, _ = ui
+    common = importlib.import_module("app.common")
+    deleted = []
+
+    class Files:
+        def delete(self, source):
+            deleted.append(source)
+            return []
+
+    monkeypatch.setattr(common, "get_source_files", lambda: Files())
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.switch_page("views/documents.py").run()
+    assert "delete_doc" not in [b.key for b in at.button]  # no ADMIN_TOKEN: no button
+
+    monkeypatch.setattr(common, "settings", Settings(_env_file=None, admin_token="s3cret"))
+    at.run()
+    at.sidebar.text_input(key="admin_input").set_value("s3cret").run()
+    at.button(key="delete_doc").click().run()
+    assert at.button(key="confirm_delete_doc").disabled  # name not typed yet
+    at.button(key="cancel_delete_doc").click().run()
+    assert "blhs.pdf" in repo.doc_rows and not deleted
+
+    at.button(key="delete_doc").click().run()
+    at.text_input(key="delete_doc_typed").set_value("blhs.pdf").run()
+    at.button(key="confirm_delete_doc").click().run()
+    assert not at.exception
+    assert deleted == ["blhs.pdf"] and "blhs.pdf" not in repo.doc_rows and not repo.chunks
+    assert any("Đã xoá blhs.pdf" in s.value for s in at.success)
+
+
+def test_old_answer_citing_a_deleted_document_says_so(ui):
+    repo, store, _ = ui
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.chat_input[0].set_value("Bao nhiêu tuổi chịu TNHS?").run()
+    repo.ingest_writer.delete_document("blhs.pdf")
+    common = importlib.import_module("app.common")
+    common.chunks_by_id.clear()
+    at.run()
+    assert not at.exception
+    assert any("đã bị xoá khỏi kho" in c.value for c in at.caption)
+
+
+def test_headers_empty_states_and_document_table(ui):
+    repo, _, _ = ui
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    assert at.title[0].value == "⚖️ Trợ lý văn bản pháp luật"
+    assert not {"Hôm nay", "Hôm qua", "Cũ hơn"} & {c.value for c in at.sidebar.caption}
+    at.switch_page("views/documents.py").run()
+    assert at.title[0].value == "📂 Tài liệu" and not at.exception
+    (table,) = at.dataframe
+    assert list(table.value.columns) == ["Trạng thái", "Loại", "Số hiệu", "Tên", "Số chunk",
+                                         "Ngày nạp"]
+    at.switch_page("views/inspector.py").run()
+    assert at.title[0].value == "🔍 Chunk inspector"
+
+    repo.doc_rows.clear()  # empty store: every page says what to do next
+    st.cache_data.clear()
+    at.switch_page("views/chat.py").run()
+    assert any("Bước tiếp theo" in i.value for i in at.info)
+    at.switch_page("views/documents.py").run()
+    assert any("Bước tiếp theo" in i.value for i in at.info)
+
+
+def test_history_grouped_by_day_and_many_warnings_folded(ui):
+    _, store, _ = ui
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.chat_input[0].set_value("Câu 1?").run()
+    assert {"Hôm nay", "Hôm qua", "Cũ hơn"} & {c.value for c in at.sidebar.caption}  # fake clock
+
+    def page():
+        from app import render
+
+        render.warnings(["một", "hai", "ba"])
+
+    folded = AppTest.from_function(page).run()
+    assert not folded.warning and folded.expander[0].label.startswith("⚠️ 3 cảnh báo")
+
+
+def test_web_step_lists_links_with_source_tags():
+    def page():
+        from app import render
+
+        render.step({"type": "web", "node": "tools", "content": "Tra web (ngoài kho): 3 trang",
+                     "data": {"pages": [
+                         {"tieu_de": "BLDS 2015", "url": "https://vbpl.vn/a", "chinh_thuc": True},
+                         {"tieu_de": "Bài báo", "url": "https://bao.vn/b (x)", "chinh_thuc": False,
+                          "nghi_chen_lenh": True},
+                         {"tieu_de": "Lạ", "url": "javascript:alert(1)", "chinh_thuc": False}]}})
+
+    at = AppTest.from_function(page).run()
+    text = "\n".join(m.value for m in at.markdown)
+    assert "🌐 **Web**" in text
+    assert "[BLDS 2015](https://vbpl.vn/a) · :gray[🏛️ chính thức]" in text
+    assert "(https://bao.vn/b%20(x%29)" in text  # space and ")" cannot end the link early
+    assert "đã cắt câu ra lệnh" in text
+    assert "javascript:" not in text and "- Lạ ·" in text

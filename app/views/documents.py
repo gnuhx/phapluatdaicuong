@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from pathlib import Path
 
+import httpx
 import pymupdf
 import streamlit as st
 from langgraph.types import Command
@@ -12,20 +13,26 @@ from langgraph.types import Command
 from app.charts import impact_section, land_use_section
 from app.common import (
     CHAT_PAGE,
+    ask,
+    chunks_by_id,
     documents,
     get_charts,
-    get_repo,
     get_service,
+    get_source_files,
+    get_stores,
+    is_admin,
+    page_header,
     prefill,
     settings,
 )
-from src.agents.presenter import suggestion_tiers, toc_groups
-from src.ingestion.impacts import run_for_document
-from src.ingestion.loaders import SUPPORTED
-from src.ingestion.pipeline import prepare
-from src.ingestion.review_graph import build_ingest_graph, make_deps
-from src.llm.factory import MissingConfig, get_llm
-from src.tools.document_service import DocumentError, strip_breadcrumb
+from src.application.documents.deletion import delete_document
+from src.application.ingestion.impacts import run_for_document
+from src.application.ingestion.review_graph import build_ingest_graph
+from src.application.research.presenter import suggestion_tiers, toc_groups
+from src.bootstrap import chat_counter, get_llm, import_from_web, make_deps, prepare
+from src.domain.errors import DocumentError, MissingConfig
+from src.domain.models import SUPPORTED
+from src.domain.text import strip_breadcrumb
 
 TYPES = ["BỘ LUẬT", "LUẬT", "NGHỊ ĐỊNH", "THÔNG TƯ", "QUYẾT ĐỊNH", "KHÁC"]
 STATUS = {"indexed": "Đã nạp", "skipped": "File không đổi, bỏ qua", "preview": "Xem trước",
@@ -47,7 +54,7 @@ def show_section(van_ban: str, entry: dict[str, str]) -> None:
                 st.caption(f"✏️ Sửa đổi: {note}")
     except (DocumentError, MissingConfig):
         # Labels outside the legal pattern (e.g. handbook headings): open the chunk itself.
-        found = get_repo().get_by_ids([entry["chunk_id"]])
+        found = get_stores().chunk_store.get_by_ids([entry["chunk_id"]])
         st.markdown(strip_breadcrumb(found[0].text) if found else "Không tìm thấy đoạn này.")
     if st.button("💬 Hỏi về mục này", type="primary"):
         prefill(f"{entry['label']} của {van_ban} quy định gì?")
@@ -55,26 +62,73 @@ def show_section(van_ban: str, entry: dict[str, str]) -> None:
 
 
 def browse() -> None:
-    repo = get_repo()
+    if done := st.session_state.pop("deleted_doc", None):
+        st.success(f"Đã xoá {done[0]} khỏi kho ({done[1]} file trên đĩa).")
+    stores = get_stores()
     docs = documents()
-    if repo is None or not docs:
-        st.info("Chưa có văn bản nào trong kho (hoặc chưa kết nối MongoDB). Nạp ở tab bên cạnh.")
+    if stores is None or not docs:
+        st.info("Chưa có văn bản nào trong kho (hoặc chưa kết nối MongoDB). Bước tiếp theo: "
+                "mở tab **⬆️ Nạp tài liệu**, chọn file, duyệt rồi nạp.", icon="📭")
         return
+    st.dataframe(document_table(docs), hide_index=True, width="stretch")
     names = {d["source"]: f"{d.get('so_hieu') or d['source']} · {d.get('ten') or ''}"
              for d in docs}
     source = st.selectbox("Văn bản", list(names), format_func=names.get)
-    doc = repo.get_document(source) or {}
+    doc = stores.catalog.get_document(source) or {}
     van_ban = doc.get("so_hieu") or source
     a, b, c = st.columns(3)
     a.metric("Loại", doc.get("loai_van_ban") or "—")
     b.metric("Chunk", doc.get("so_chunk") or 0)
     c.metric("Số trang", doc.get("so_trang") or "—")
+    if is_admin():
+        st.button("🗑 Xoá tài liệu này", key="delete_doc", on_click=ask_delete_doc,
+                  args=(source,), help="Xoá khỏi kho: chunk, biểu đồ, mục lục, file gốc, S3.")
+    if st.session_state.get("doc_to_delete") and is_admin():
+        confirm_delete_doc(st.session_state.doc_to_delete)
 
     toc_tab, chart_tab = st.tabs(["📑 Mục lục & câu gợi ý", "📊 Biểu đồ"])
     with chart_tab:
         charts(source, doc)
     with toc_tab:
         toc_and_suggestions(source, doc, van_ban)
+
+
+def document_table(docs: list[dict]) -> list[dict]:
+    return [{"Trạng thái": "✅ Đã nạp", "Loại": d.get("loai_van_ban") or "—",
+             "Số hiệu": d.get("so_hieu") or "—", "Tên": d.get("ten") or d["source"],
+             "Số chunk": d.get("so_chunk") or 0,
+             "Ngày nạp": (d.get("indexed_at") or "")[:10] or "—"} for d in docs]
+
+
+def ask_delete_doc(source: str) -> None:
+    st.session_state.doc_to_delete = source
+
+
+@st.dialog("Xoá tài liệu khỏi kho?")
+def confirm_delete_doc(source: str) -> None:
+    st.markdown(f"Sắp xoá **{source}**: mọi chunk, mục lục, câu gợi ý, ma trận tác động, "
+                "file gốc, cache OCR và bản trên S3. Agent sẽ không trích được nữa. "
+                "Không hoàn tác được.")
+    typed = st.text_input("Gõ lại tên file để xác nhận", key="delete_doc_typed",
+                          placeholder=source)
+    yes, no = st.columns(2)
+    if yes.button("Xoá vĩnh viễn", type="primary", key="confirm_delete_doc",
+                  disabled=typed.strip() != source, width="stretch"):
+        if is_admin():  # re-checked on the click itself
+            result = delete_document(source, get_stores().ingest_writer, get_source_files())
+            st.session_state.deleted_doc = (source, len(result.files))
+        close_delete_doc()
+        st.rerun()
+    if no.button("Huỷ", key="cancel_delete_doc", width="stretch"):
+        close_delete_doc()
+        st.rerun()
+
+
+def close_delete_doc() -> None:
+    st.session_state.doc_to_delete = None
+    st.session_state.pop("delete_doc_typed", None)
+    documents.clear()
+    chunks_by_id.clear()
 
 
 def toc_and_suggestions(source: str, doc: dict, van_ban: str) -> None:
@@ -118,10 +172,12 @@ def charts(source: str, doc: dict) -> None:
 
     st.markdown("#### Tác động theo nhóm đối tượng")
     matrix = service.impact_matrix(source)
-    repo = get_repo()
-    run = repo.impact_run(source)
+    run = get_stores().impact_store.impact_run(source)
     if matrix:
         impact_section(matrix, f"doc|{source}|imp")
+    elif not run:
+        st.caption("📭 Chưa có ma trận tác động cho văn bản này. Bước tiếp theo: xem ước tính "
+                   "token bên dưới rồi bấm 🧮 Trích tác động.")
     elif run:
         st.caption("Đã trích nhưng không có tác động nào tới các nhóm đã duyệt.")
     if run:
@@ -137,18 +193,23 @@ def charts(source: str, doc: dict) -> None:
 def extract(source: str, doc: dict, has_run: bool) -> None:
     """Costs money: show the token estimate first, run only on click."""
     try:
-        cost = run_for_document(source, get_repo(), None, estimate_only=True)
+        cost = run_for_document(source, get_stores(), None, estimate_only=True,
+                                counter=chat_counter(settings.chat_model))
     except ValueError as exc:
         st.info(str(exc))
         return
     label = "🔁 Trích lại tác động" if has_run else "🧮 Trích tác động (gọi LLM một lần)"
-    st.caption(f"Ước tính: {cost['batches']} lần gọi · ~{cost['input_tokens']:,} token vào · "
-               f"~{cost['output_tokens']:,} token ra ({settings.chat_model}). File không đổi "
-               "thì không trích lại.".replace(",", "."))
+    rough = " (ước tính thô, ~3 ký tự/token)" if cost.get("rough") else ""
+    tokens_in, tokens_out = (f"{cost[k]:,}".replace(",", ".")
+                             for k in ("input_tokens", "output_tokens"))
+    st.caption(f"Ước tính{rough}: {cost['batches']} lần gọi · ~{tokens_in} token vào · "
+               f"~{tokens_out} token ra ({settings.chat_model}). File không đổi thì không "
+               "trích lại.")
     if st.button(label, key=f"extract|{source}"):
         try:
             with st.spinner("Đang trích tác động theo từng Điều…"):
-                result = run_for_document(source, get_repo(), get_llm(settings), force=has_run)
+                result = run_for_document(source, get_stores(), get_llm(settings), force=has_run,
+                                          counter=chat_counter(settings.chat_model))
         except (MissingConfig, ValueError) as exc:
             st.error(str(exc))
             return
@@ -201,11 +262,12 @@ def auto_approve() -> None:
 
 def pending_queue() -> None:
     """Groups found after the taxonomy was approved wait here instead of entering silently."""
-    repo = get_repo()
-    if repo is None:
+    stores = get_stores()
+    if stores is None:
         return
+    taxonomy = stores.taxonomy_repo
     try:
-        pending = repo.pending_groups()
+        pending = taxonomy.pending_groups()
     except Exception as exc:  # unreachable database must not break the upload flow
         st.caption(f"Không đọc được hàng chờ nhóm mới ({type(exc).__name__}).")
         return
@@ -215,17 +277,18 @@ def pending_queue() -> None:
         st.caption("AI gặp các nhóm này sau khi danh sách đã được duyệt. "
                    "Thêm vào danh sách chính thức hoặc bỏ đi.")
         for loai in sorted({p["loai_van_ban"] for p in pending}):
-            st.markdown(f"**{loai}** · đang có: {', '.join(repo.groups(loai) or []) or '(trống)'}")
+            have = ", ".join(taxonomy.groups(loai) or []) or "(trống)"
+            st.markdown(f"**{loai}** · đang có: {have}")
             for p in (p for p in pending if p["loai_van_ban"] == loai):
                 name, src, ok, no = st.columns([3, 3, 1, 1])
                 name.write(p["group"])
                 src.caption(", ".join(p.get("sources", [])))
                 key = f"{loai}|{p['group']}"
                 if ok.button("Thêm", key=f"ok|{key}"):
-                    repo.resolve_pending_group(loai, p["group"], approve=True)
+                    taxonomy.resolve_pending_group(loai, p["group"], approve=True)
                     st.rerun()
                 if no.button("Bỏ", key=f"no|{key}"):
-                    repo.resolve_pending_group(loai, p["group"], approve=False)
+                    taxonomy.resolve_pending_group(loai, p["group"], approve=False)
                     st.rerun()
 
 
@@ -234,6 +297,11 @@ def checkpoint(q: dict, path: Path) -> None:
         st.markdown(f"#### {q['title']}")
         if q["step"] == "meta":
             m = q["meta"]
+            if q.get("trung_so_hieu"):
+                st.warning(f"Số hiệu {m['so_hieu']} đã có trong kho (file "
+                           f"{q['trung_so_hieu']}). Nạp tiếp thì hai văn bản cùng số hiệu, id "
+                           "chunk của file này sẽ kèm tên file (D-009). Nếu đây là cùng một "
+                           "văn bản, hãy dừng lại.", icon="⚠️")
             with st.form("meta"):
                 ten = st.text_input("Tên văn bản", m["ten"])
                 a, b, c = st.columns(3)
@@ -276,6 +344,11 @@ def result(job: dict, path: Path) -> None:
         st.warning(w)
     if state.get("status") == "indexed":
         st.page_link(CHAT_PAGE, label="Hỏi ngay về văn bản này", icon="💬")
+        if job.get("ask_again"):
+            if st.button(f"🔁 Hỏi lại: «{job['ask_again']}»", type="primary", key="ask_again"):
+                ask(job["ask_again"])
+                st.session_state.pop("web_import", None)
+                st.switch_page(CHAT_PAGE)
     if state.get("status") in ("preview", "indexed"):
         skip = state["bad_pages"] if state.get("ocr_choice") == "skip" else None
         doc = prepare(path, settings, skip_pages=skip)
@@ -308,17 +381,62 @@ def upload() -> None:
             path.write_bytes(uploaded.getvalue())
         else:
             path = settings.data_dir / chosen
-        st.session_state.job = {"thread": uuid.uuid4().hex, "path": str(path),
-                                "preview": preview, "question": None, "state": {}}
-        try:
-            step({"path": str(path), "auto": auto, "force": False})
-        except MissingConfig as exc:
-            del st.session_state["job"]
-            st.error(f"{exc} Điền theo .env.example, hoặc bật 'Chỉ xem trước chunk'.")
+        start_job(path, preview, auto)
 
     job = st.session_state.get("job")
-    if not job:
+    if job and not job.get("web"):
+        job_view(job)
+
+
+def start_job(path: Path, preview: bool, auto: bool, **extra) -> bool:
+    st.session_state.job = {"thread": uuid.uuid4().hex, "path": str(path), "preview": preview,
+                            "question": None, "state": {}, **extra}
+    try:
+        step({"path": str(path), "auto": auto, "force": False})
+    except MissingConfig as exc:
+        del st.session_state["job"]
+        st.error(f"{exc} Điền theo .env.example, hoặc bật 'Chỉ xem trước chunk'.")
+        return False
+    return True
+
+
+def web_import() -> None:
+    """Card 4: an official source from a chat answer -> original PDF -> the usual 3 checkpoints.
+
+    Shown above the tabs because Streamlit cannot open a tab from code."""
+    request = st.session_state.get("web_import")
+    if not request:
         return
+    with st.container(border=True):
+        st.markdown("#### 📥 Nạp văn bản tìm được trên web")
+        st.markdown(f"Nguồn: {request['url']}")
+        if not is_admin():
+            st.warning("Cần mã quản trị (ô 🔐 Quản trị ở sidebar) để nạp văn bản.")
+            return
+        job = st.session_state.get("job")
+        if not (job and job.get("web") == request["url"]):
+            st.caption("Hệ thống chỉ tải bản gốc (PDF) từ trang nhà nước, rồi chạy đủ 3 điểm "
+                       "duyệt như khi tải file lên. Không nạp bản HTML của trang.")
+            go, cancel = st.columns(2)
+            if go.button("⬇️ Tải bản gốc và bắt đầu nạp", type="primary", key="web_import_go"):
+                try:
+                    got = import_from_web(request["url"], settings)
+                except (DocumentError, httpx.HTTPError) as exc:
+                    st.error(f"Không nạp được: {exc}")
+                    return
+                note = "đã có sẵn trong data/raw" if got.existed else "đã lưu vào data/raw"
+                st.toast(f"{got.name}: {note}")
+                if start_job(settings.data_dir / got.name, preview=False, auto=False,
+                             web=request["url"], ask_again=request.get("question")):
+                    st.rerun()
+            if cancel.button("Huỷ", key="web_import_cancel"):
+                del st.session_state["web_import"]
+                st.rerun()
+            return
+        job_view(job)
+
+
+def job_view(job: dict) -> None:
     path = Path(job["path"])
     st.divider()
     st.subheader(path.name)
@@ -328,7 +446,9 @@ def upload() -> None:
         result(job, path)
 
 
-st.title("📂 Tài liệu")
+page_header("📂", "Tài liệu", "Kho văn bản agent tra cứu: xem mục lục, câu gợi ý, biểu đồ; "
+            "nạp tài liệu mới qua 3 điểm duyệt.")
+web_import()
 browse_tab, upload_tab = st.tabs(["📚 Mục lục & câu gợi ý", "⬆️ Nạp tài liệu"])
 with browse_tab:
     browse()

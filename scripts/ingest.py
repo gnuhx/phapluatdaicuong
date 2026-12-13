@@ -19,11 +19,10 @@ sys.path.insert(0, str(ROOT))
 
 from langgraph.types import Command  # noqa: E402
 
-from src.config.settings import get_settings  # noqa: E402
-from src.ingestion.loaders import SUPPORTED  # noqa: E402
-from src.ingestion.pipeline import prepare  # noqa: E402
-from src.ingestion.review_graph import build_ingest_graph, make_deps  # noqa: E402
-from src.llm.factory import MissingConfig  # noqa: E402
+from src.application.ingestion.review_graph import build_ingest_graph  # noqa: E402
+from src.bootstrap import get_settings, make_deps, prepare, usage  # noqa: E402
+from src.domain.errors import MissingConfig  # noqa: E402
+from src.domain.models import SUPPORTED  # noqa: E402
 
 
 def find_files(paths: list[Path]) -> list[Path]:
@@ -115,7 +114,6 @@ def main() -> int:
               f"{state.get('tokens', 0)} token embed")
         for w in state.get("warnings", []):
             print(f"  ! {w}")
-    from src.llm.usage import usage
 
     print(f"Chat {settings.chat_model}: {usage.requests} lần gọi | "
           f"{usage.input_tokens} token vào | {usage.output_tokens} token ra")

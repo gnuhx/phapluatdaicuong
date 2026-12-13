@@ -13,7 +13,7 @@
 - [ ] **Bạn làm:** tạo API key, ghi vào `.env`
 - [ ] **Bạn làm:** đặt giới hạn chi tiêu trong trang Billing
 - [ ] **Bạn làm:** xác nhận tên và giá model trong `.env` còn đúng trên trang pricing
-- [x] Callback đếm token chat (`src/llm/usage.py`)
+- [x] Callback đếm token chat (`src/infrastructure/llm/usage.py`)
 - [x] Chỉ embed lại khi file đổi (S1-07)
 
 ## Cách kiểm tra

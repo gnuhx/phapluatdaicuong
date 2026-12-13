@@ -23,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.config.settings import get_settings  # noqa: E402
+from src.bootstrap import get_settings  # noqa: E402
 
 QUERIES = ROOT / "tests" / "test_queries.md"
 OUT = ROOT / "out" / "query_runs"
@@ -85,11 +85,10 @@ def main() -> int:
             print(f"  {r['id']:4} {r['question']}")
         return 0
 
-    from src.agents.contracts import LegalAnswer, to_markdown
-    from src.agents.events import stream_events
-    from src.agents.wiring import build_agent
-    from src.llm.factory import MissingConfig
-    from src.llm.usage import usage
+    from src.application.research.events import stream_events
+    from src.bootstrap import build_agent, usage
+    from src.domain.contracts import LegalAnswer, to_markdown
+    from src.domain.errors import MissingConfig
 
     try:
         graph = build_agent(settings, args.mode, fusion=args.fusion)

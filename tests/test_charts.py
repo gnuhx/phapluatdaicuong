@@ -5,20 +5,18 @@ No OpenAI, no MongoDB: the LLM is a fake that returns fixed ImpactLists.
 
 import pytest
 
-from src.core.models import Chunk
-from src.ingestion.impacts import (
+from src.application.documents.charts import ChartService, build_matrix, cell_value
+from src.application.ingestion.impacts import estimate, extract_impacts, run_for_document
+from src.domain.impacts import (
     PLANNING_ITEMS,
     ImpactItem,
     ImpactList,
     batches,
     columns_for,
-    estimate,
-    extract_impacts,
     quote_found,
-    run_for_document,
 )
-from src.tools.charts import ChartService, build_matrix, cell_value
-from src.tools.land_use import clean_name, find_tables, key_figures, parse_number, vn
+from src.domain.legal.land_use import clean_name, find_tables, key_figures, parse_number, vn
+from src.domain.models import Chunk
 
 QD = "5400/QĐ-UBND"
 HEADER = ("Cột: TT | Loại đất | Quy hoạch 2030 - Diện tích (ha) | Quy hoạch 2030 - Tỷ lệ (5%) | "
@@ -192,7 +190,7 @@ def test_failed_call_is_counted_and_hash_not_saved(repo):
     seed(repo)
     result = run_for_document("qd5400.pdf", repo, llm, counter=len)
     assert result["failed_batches"] == 1
-    assert repo.impact_run("qd5400.pdf")["sha256"] is None  # next run retries
+    assert repo.impact_store.impact_run("qd5400.pdf")["sha256"] is None  # next run retries
 
 
 def seed(repo):
@@ -262,9 +260,9 @@ def test_matrix_marks_source_and_cited_cells():
 
 def test_answer_charts_look_up_impacts_and_cited_tables(repo):
     seed(repo)
-    repo.save_impacts("qd5400.pdf", RUN, [record("Hộ nông nghiệp", "Nông, lâm nghiệp",
+    repo.impact_store.save_impacts("qd5400.pdf", RUN, [record("Hộ nông nghiệp", "Nông, lâm nghiệp",
                                                  "bat_loi")])
-    service = ChartService(repo)
+    service = ChartService(repo.impact_store, repo.chunk_store)
     out = service.for_answer([f"{QD}::D1", f"{QD}::PL02::T2"])
     (m,) = out["impacts"]
     assert m["cells"][0][0]["hit"] and m["so_hieu"] == QD

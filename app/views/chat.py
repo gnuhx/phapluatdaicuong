@@ -8,26 +8,35 @@ import uuid
 import streamlit as st
 
 from app import render
-from app.common import ask, get_agent, get_charts, get_repo, get_store, options, settings
-from src.agents.presenter import meta_line, suggestion_tiers
-from src.agents.session import ChatTurn
-from src.llm.factory import MissingConfig
+from app.common import (
+    ask,
+    get_agent,
+    get_charts,
+    get_store,
+    get_stores,
+    options,
+    page_header,
+    settings,
+)
+from src.application.research.presenter import meta_line, suggestion_tiers
+from src.application.research.session import ChatTurn
+from src.domain.errors import MissingConfig
 
 WELCOME_SUGGESTIONS = 6
 
 
 def welcome() -> None:
-    st.markdown("### ⚖️ Trợ lý văn bản pháp luật")
-    st.markdown("Hỏi về các văn bản trong kho. Agent tự tra cứu, trích dẫn Điều/Khoản và "
-                "hiện từng bước suy luận. Chọn một câu gợi ý hoặc gõ câu hỏi ở ô bên dưới.")
-    repo = get_repo()
+    stores = get_stores()
     try:
-        pool = repo.all_suggestions() if repo else []
+        pool = stores.catalog.all_suggestions() if stores else []
     except Exception:
         pool = []
     if not pool:
-        st.caption("Chưa có câu gợi ý: nạp tài liệu ở trang 📂 Tài liệu.")
+        st.info("Kho chưa có tài liệu nào để hỏi. Bước tiếp theo: vào **📂 Tài liệu → ⬆️ Nạp "
+                "tài liệu**, nạp một văn bản, rồi quay lại đây.", icon="📭")
+        st.page_link("views/documents.py", label="Mở trang Tài liệu", icon="📂")
         return
+    st.markdown("Chọn một câu gợi ý hoặc gõ câu hỏi ở ô bên dưới.")
     # Mix tiers and documents, stable within a session so buttons do not jump around.
     rng = random.Random(st.session_state.setdefault("welcome_seed", random.random()))
     tiers = suggestion_tiers(pool)
@@ -89,16 +98,18 @@ def run(question: str) -> None:
     st.rerun()  # redraw from the database: sidebar history, buttons with stable keys
 
 
+page_header("⚖️", "Trợ lý văn bản pháp luật", "Hỏi về các văn bản trong kho. Agent tự tra "
+            "cứu, trích dẫn Điều/Khoản và hiện từng bước suy luận.")
 store = get_store()
 if store is None:
-    st.error("Chưa kết nối MongoDB (thiếu MONGODB_URI trong .env). Trang Tài liệu vẫn xem "
-             "trước chunk được.")
+    st.error("Chưa kết nối MongoDB (thiếu MONGODB_URI trong .env). Bước tiếp theo: điền "
+             "MONGODB_URI vào .env rồi chạy lại; trang 📂 Tài liệu vẫn xem trước chunk được.")
     st.stop()
 
 conversation = store.get(st.session_state.thread_id) if st.session_state.thread_id else None
 messages = (conversation or {}).get("messages", [])
 if conversation:
-    st.subheader(conversation["title"])
+    st.markdown(f"**💬 {conversation['title']}**")
 else:
     welcome()
 
@@ -107,7 +118,8 @@ for i, msg in enumerate(messages):
         if msg["role"] == "user":
             st.markdown(msg["text"])
         else:
-            render.assistant_message(msg, key=f"{st.session_state.thread_id}|{i}")
+            asked = messages[i - 1].get("text") if i and messages[i - 1]["role"] == "user" else None
+            render.assistant_message(msg, key=f"{st.session_state.thread_id}|{i}", question=asked)
 
 question = composer_draft()
 typed = st.chat_input("Nhập câu hỏi về văn bản pháp luật…")
@@ -116,4 +128,4 @@ question = question or typed or pending
 if question:
     run(question)
 
-st.caption(f"Model {settings.chat_model} · thông tin tham khảo, không thay tư vấn luật sư.")
+st.caption(f"Model {settings.chat_model} · câu trả lời tổng hợp từ tài liệu trong kho.")

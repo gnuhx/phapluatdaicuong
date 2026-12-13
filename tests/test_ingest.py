@@ -6,23 +6,24 @@ import pytest
 from langgraph.types import Command
 from tenacity import wait_none
 
-from src.config.settings import Settings
-from src.core.models import Chunk, DocumentMeta, PreparedDocument
-from src.ingestion import review_graph
-from src.ingestion.embedder import BatchEmbedder
-from src.ingestion.groups import GroupList, unique
-from src.ingestion.loaders import UnsupportedFile, load
-from src.ingestion.pipeline import ingest, prepare
-from src.ingestion.review_graph import IngestDeps, build_ingest_graph
-from src.ingestion.suggestions import (
+from src.application.ingestion.groups import GroupList, unique
+from src.application.ingestion.review_graph import build_ingest_graph
+from src.application.ingestion.suggestions import (
     Suggestion,
     SuggestionList,
     suggest,
     wait_until_searchable,
 )
-from src.llm.factory import MissingConfig, get_llm
-from src.llm.usage import TokenUsage
-from src.retrieval.mongo_repository import MongoVectorRepository
+from src.bootstrap import ingest, ingest_deps, mongo_stores, prepare
+from src.domain.errors import MissingConfig
+from src.domain.models import Chunk, DocumentMeta, PreparedDocument
+from src.infrastructure.documents.loaders import UnsupportedFile, load
+from src.infrastructure.documents.reader import FileReader
+from src.infrastructure.llm.embedder import BatchEmbedder
+from src.infrastructure.llm.factory import get_llm
+from src.infrastructure.llm.usage import TokenUsage
+from src.infrastructure.persistence.mongo.context import MongoContext
+from src.infrastructure.settings import Settings
 
 LAW = "BỘ LUẬT THỬ\nLuật số 1/2026/QH15\n" + "\n".join(
     f"Điều {n}. Tên {n}\nNội dung điều {n}." for n in range(1, 6))
@@ -137,7 +138,8 @@ def make_doc():
 
 def test_mongo_writes_manifest_last_and_removes_orphans():
     db = MagicMock()
-    MongoVectorRepository(db, 3).replace_document(make_doc(), [[1, 2, 3]], {"sha256": "sha"})
+    mongo_stores(MongoContext(db, 3)).ingest_writer.replace_document(
+        make_doc(), [[1, 2, 3]], {"sha256": "sha"})
     db.chunks.delete_many.assert_called_once_with(
         {"metadata.source": "a.txt", "_id": {"$nin": ["A::D1"]}})
     names = [c[0] for c in db.mock_calls]
@@ -148,7 +150,7 @@ def test_mongo_vector_search_pipeline():
     db = MagicMock()
     db.chunks.aggregate.return_value = [
         {"_id": "A::D1", "text": "t", "metadata": {}, "score": 0.8}]
-    hits = MongoVectorRepository(db, 3).search([1, 2, 3], 5, {"so_hieu": "A"})
+    hits = mongo_stores(MongoContext(db, 3)).chunk_store.search([1, 2, 3], 5, {"so_hieu": "A"})
     stage = db.chunks.aggregate.call_args.args[0][0]["$vectorSearch"]
     assert stage["filter"] == {"metadata.so_hieu": "A"} and stage["limit"] == 5
     assert hits[0].score == 0.8
@@ -157,7 +159,7 @@ def test_mongo_vector_search_pipeline():
 def test_mongo_index_definition():
     db = MagicMock()
     db.chunks.list_search_indexes.return_value = []
-    MongoVectorRepository(db, 1536).ensure_indexes()
+    MongoContext(db, 1536).ensure_indexes()
     fields = db.chunks.create_search_index.call_args.args[0].document["definition"]["fields"]
     assert fields[0] == {"type": "vector", "path": "embedding", "numDimensions": 1536,
                          "similarity": "cosine"}
@@ -183,31 +185,33 @@ def test_only_answerable_suggestions_are_kept(law, repo, embedder, settings):
     ingest(law, repo, embedder, settings)
     doc = prepare(law, settings)
     llm = llm_returning(SuggestionList=QUESTIONS)
-    kept = suggest(doc, llm, embedder, repo, 0.65)
+    kept = suggest(doc, llm, embedder, repo.chunk_store, 0.65)
     assert kept[0]["tier"] == "tra_cuu" and kept[0]["chunk_ids"]
     repo.score = 0.2
-    assert suggest(doc, llm, embedder, repo, 0.65) == []
+    assert suggest(doc, llm, embedder, repo.chunk_store, 0.65) == []
 
 
 def test_suggestions_wait_for_vector_index_to_sync(law, repo, embedder, settings):
     """Atlas indexes new chunks a few seconds late: the first searches return nothing."""
     ingest(law, repo, embedder, settings)
     doc = prepare(law, settings)
-    real_search, calls = repo.search, []
+    real_search, calls = repo.chunk_store.search, []
 
     def lagging_search(vector, k, filters=None):
         calls.append(1)
         return [] if len(calls) <= 2 else real_search(vector, k, filters)
 
-    repo.search = lagging_search
-    kept = suggest(doc, llm_returning(SuggestionList=QUESTIONS), embedder, repo, 0.65,
+    repo.chunk_store.search = lagging_search
+    kept = suggest(doc, llm_returning(SuggestionList=QUESTIONS), embedder, repo.chunk_store,
+                   0.65,
                    wait_seconds=5)
     assert kept and kept[0]["chunk_ids"]
 
 
 def test_wait_until_searchable_gives_up(repo):
-    repo.search = lambda vector, k, filters=None: []
-    assert wait_until_searchable(repo, [0.0], "x.txt", 1, wait_seconds=0, interval=0) is False
+    store = repo.chunk_store
+    store.search = lambda vector, k, filters=None: []
+    assert wait_until_searchable(store, [0.0], "x.txt", 1, wait_seconds=0, interval=0) is False
 
 
 # ---- human review graph --------------------------------------------------------
@@ -216,7 +220,7 @@ def test_wait_until_searchable_gives_up(repo):
 def make_graph(repo, embedder, settings):
     llm = llm_returning(SuggestionList=QUESTIONS,
                         GroupList=GroupList(groups=["Người lao động", "người lao động", "Cư dân"]))
-    return build_ingest_graph(IngestDeps(settings, repo, embedder, llm))
+    return build_ingest_graph(ingest_deps(settings, repo, embedder, llm))
 
 
 def test_auto_mode_asks_nothing(law, repo, embedder, settings):
@@ -250,14 +254,14 @@ def test_groups_are_approved_once_then_new_ones_wait(law, repo, embedder, settin
 
 
 def test_quality_checkpoint_can_cancel(law, repo, embedder, settings, monkeypatch):
-    real = review_graph.load
+    real = FileReader.load
 
-    def bad_load(path):
-        doc = real(path)
+    def bad_load(self, path, ocr=True):
+        doc = real(self, path, ocr)
         doc.pages[0].needs_ocr = True
         return doc
 
-    monkeypatch.setattr(review_graph, "load", bad_load)
+    monkeypatch.setattr(FileReader, "load", bad_load)
     graph, config = make_graph(repo, embedder, settings), {"configurable": {"thread_id": "4"}}
     graph.invoke({"path": str(law)}, config)
     state = graph.invoke(Command(resume={"ok": True}), config)
@@ -267,10 +271,22 @@ def test_quality_checkpoint_can_cancel(law, repo, embedder, settings, monkeypatc
 
 
 def test_preview_needs_no_credentials(law, settings):
-    graph = build_ingest_graph(IngestDeps(settings))
+    graph = build_ingest_graph(ingest_deps(settings))
     state = graph.invoke({"path": str(law), "auto": True}, {"configurable": {"thread_id": "5"}})
     assert state["status"] == "preview" and state["chunks"] == 5
 
 
 def test_unique_groups():
     assert unique(["Cư dân", " cư  dân", "", "Cu dan"]) == ["Cư dân"]
+
+
+def test_meta_checkpoint_warns_when_the_so_hieu_is_already_in_the_store(law, repo, embedder,
+                                                                         settings):
+    graph = make_graph(repo, embedder, settings)
+    graph.invoke({"path": str(law), "auto": True}, {"configurable": {"thread_id": "dup1"}})
+    again = graph.invoke({"path": str(law), "force": True}, {"configurable": {"thread_id": "dup2"}})
+    assert again["__interrupt__"][0].value["trung_so_hieu"] is None  # same file: no warning
+    copy = law.with_name("law_copy.txt")
+    copy.write_text(law.read_text(encoding="utf-8"), encoding="utf-8")
+    state = graph.invoke({"path": str(copy)}, {"configurable": {"thread_id": "dup3"}})
+    assert state["__interrupt__"][0].value["trung_so_hieu"] == "law.txt"

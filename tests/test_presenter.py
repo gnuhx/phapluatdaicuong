@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from src.agents.presenter import (
+from src.application.research.presenter import (
     ago,
     cite_label,
     meta_line,
@@ -10,7 +10,7 @@ from src.agents.presenter import (
     suggestion_tiers,
     toc_groups,
 )
-from src.retrieval.conversation_store import make_title
+from src.infrastructure.persistence.mongo.conversations import make_title
 
 
 def test_short_position_drops_chapter_and_lowercases_sublevels():
@@ -58,3 +58,22 @@ def test_title_is_first_question_cut_at_40_chars():
     long = "Người từ đủ 14 tuổi đến dưới 16 tuổi phải chịu trách nhiệm hình sự về tội gì?"
     title = make_title(long)
     assert len(title) <= 41 and title.endswith("…") and long.startswith(title[:-1])
+
+
+def test_history_is_grouped_by_vietnam_day():
+    from datetime import UTC, datetime
+
+    from src.application.research.presenter import by_day, clip, day_group
+
+    now = datetime(2026, 12, 13, 18, 0, tzinfo=UTC)  # 01:00 on the 14th in Vietnam
+    assert day_group("2026-12-13T17:30:00+00:00", now) == "Hôm nay"  # 00:30 on the 14th
+    assert day_group("2026-12-13T16:30:00+00:00", now) == "Hôm qua"  # 23:30 on the 13th
+    assert day_group("2026-12-01T00:00:00+00:00", now) == "Cũ hơn"
+    assert day_group(None, now) == "Cũ hơn"
+    rows = [{"_id": "a", "updated_at": "2026-12-13T17:30:00+00:00"},
+            {"_id": "b", "updated_at": "2026-12-01T00:00:00+00:00"}]
+    assert [(g, [r["_id"] for r in items]) for g, items in by_day(rows, now)] == \
+        [("Hôm nay", ["a"]), ("Cũ hơn", ["b"])]
+    assert clip("Người lao động nghỉ việc có được trả lương không", 30) == \
+        "Người lao động nghỉ việc có…"
+    assert clip("ngắn") == "ngắn"

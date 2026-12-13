@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: câu trả lời (thẻ căn cứ, cảnh báo gom gọn, màn hình hẹp)</title>
+<style>
+  :root {
+    --bg: #FFFFFF; --bg2: #F3F6FA; --text: #1B1F24; --muted: #57606A; --primary: #1F4E79;
+    --border: #D0D7DE; --info: #E8F1FB; --warn: #FFF6DB; --warn-border: #D4A72C; --radius: .5rem;
+  }
+  [data-theme="dark"] {
+    --bg: #0F1419; --bg2: #1A222C; --text: #E6EDF3; --muted: #9DA7B3; --primary: #7FB2E5;
+    --border: #30363D; --info: #15263A; --warn: #2B2411; --warn-border: #B08A2A;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.55 system-ui, "Source Sans Pro", sans-serif;
+         background: var(--bg2); color: var(--text); }
+  header.bar { display: flex; gap: 1rem; align-items: center; padding: .75rem 1rem;
+               border-bottom: 1px solid var(--border); background: var(--bg); flex-wrap: wrap; }
+  header.bar h1 { font-size: 1rem; margin: 0 auto 0 0; }
+  button.toggle { border: 1px solid var(--border); background: var(--bg); color: var(--text);
+                  border-radius: var(--radius); padding: .35rem .7rem; cursor: pointer; }
+  .frames { display: flex; gap: 2rem; padding: 1.5rem; flex-wrap: wrap; align-items: flex-start; }
+  .frame { background: var(--bg); border: 1px solid var(--border); border-radius: 12px;
+           padding: 1rem 1.25rem; }
+  .frame > .label { font-size: .75rem; color: var(--muted); text-transform: uppercase;
+                    letter-spacing: .04em; margin-bottom: .5rem; }
+  .desktop { width: 760px; max-width: 100%; }
+  .phone { width: 390px; max-width: 100%; }
+  .q { background: var(--bg2); border-radius: var(--radius); padding: .5rem .75rem;
+       margin-bottom: .75rem; }
+  .summary { font-size: 1.05rem; margin: .25rem 0 .75rem; }
+  .block { border: 1px solid var(--border); border-radius: var(--radius); padding: .6rem .8rem;
+           margin: .6rem 0; }
+  .block h4 { margin: 0 0 .35rem; font-size: .9rem; }
+  .block ul { margin: 0; padding-left: 1.1rem; }
+  .ai { background: var(--info); border-style: dashed; }
+  sup a { color: var(--primary); text-decoration: none; font-weight: 600; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+           gap: .5rem; margin: .4rem 0 .6rem; }
+  .card { border: 1px solid var(--border); border-left: 3px solid var(--primary);
+          border-radius: var(--radius); padding: .45rem .6rem; background: var(--bg);
+          cursor: pointer; text-align: left; color: var(--text); font: inherit; }
+  .card:hover, .card:focus-visible { background: var(--bg2); outline: 2px solid var(--primary); }
+  .card .n { font-weight: 700; color: var(--primary); }
+  .card .where { font-size: .85rem; }
+  .card .doc { font-size: .78rem; color: var(--muted); }
+  .warn { border: 1px solid var(--warn-border); background: var(--warn);
+          border-radius: var(--radius); padding: .4rem .7rem; font-size: .9rem; }
+  .warn summary { cursor: pointer; }
+  .disclaimer { font-size: .8rem; color: var(--muted); font-style: italic; margin-top: .5rem; }
+  .follow { display: flex; gap: .4rem; flex-wrap: wrap; margin-top: .6rem; }
+  .follow span { border: 1px solid var(--border); border-radius: 999px; padding: .2rem .7rem;
+                 font-size: .85rem; }
+  dialog { border: 1px solid var(--border); border-radius: 12px; background: var(--bg);
+           color: var(--text); max-width: 560px; }
+  .note { max-width: 760px; margin: 0 1.5rem 2rem; color: var(--muted); font-size: .9rem; }
+  .phone .cards { grid-template-columns: 1fr; }
+</style>
+</head>
+<body>
+<header class="bar">
+  <h1>Mockup chờ duyệt · Câu trả lời (Sprint 6, card "Làm đẹp UI")</h1>
+  <button class="toggle" onclick="document.body.dataset.theme =
+    document.body.dataset.theme === 'dark' ? '' : 'dark'">🌓 Sáng / tối</button>
+</header>
+
+<div class="frames">
+  <section class="frame desktop" aria-label="Laptop">
+    <div class="label">Laptop 13" (≈ 760 px vùng nội dung)</div>
+    <div class="q">Người 15 tuổi phạm tội giết người có phải chịu trách nhiệm hình sự không?</div>
+    <p class="summary">Có. Người từ đủ 14 đến dưới 16 tuổi chịu trách nhiệm hình sự về tội giết
+      người vì đây là tội đặc biệt nghiêm trọng.</p>
+    <div class="block">
+      <h4>📘 Theo văn bản</h4>
+      <ul>
+        <li>Người từ đủ 14 đến dưới 16 tuổi chịu TNHS về tội đặc biệt nghiêm trọng
+          <sup><a href="#">[1]</a></sup></li>
+        <li>Giết người thuộc nhóm tội đặc biệt nghiêm trọng khi có tình tiết định khung
+          <sup><a href="#">[2]</a></sup></li>
+      </ul>
+    </div>
+    <div class="block ai">
+      <h4>💭 Nhận định <small>(suy luận của AI, không phải nội dung văn bản)</small></h4>
+      <ul><li>Mức hình phạt cụ thể còn tuỳ tình tiết; cần đọc thêm Điều 101.</li></ul>
+    </div>
+    <strong>Căn cứ</strong>
+    <div class="cards">
+      <button class="card" onclick="document.getElementById('d1').showModal()">
+        <span class="n">[1]</span> <span class="where">Điều 12 khoản 2</span><br>
+        <span class="doc">100/2015/QH13 · Bộ luật Hình sự</span>
+      </button>
+      <button class="card" onclick="document.getElementById('d1').showModal()">
+        <span class="n">[2]</span> <span class="where">Điều 123</span><br>
+        <span class="doc">100/2015/QH13 · Bộ luật Hình sự</span>
+      </button>
+    </div>
+    <details class="warn">
+      <summary>⚠️ 2 cảnh báo khi kiểm tra trích dẫn</summary>
+      <ul>
+        <li>Đã bỏ trích dẫn không hợp lệ: 100/2015/QH13::D999</li>
+        <li>Có số liệu đọc từ bản scan chưa chắc chắn: nên đối chiếu bản gốc.</li>
+      </ul>
+    </details>
+    <p class="disclaimer">Thông tin chỉ mang tính tham khảo… không thay thế tư vấn của luật sư.
+      (Chỉ hiện khi có trích văn bản pháp luật; câu trả lời chỉ dựa sổ tay/FAQ thì ẩn.)</p>
+    <div class="follow"><span>Người 13 tuổi thì sao?</span><span>Hình phạt tối đa?</span></div>
+  </section>
+
+  <section class="frame phone" aria-label="Điện thoại">
+    <div class="label">Điện thoại (390 px)</div>
+    <div class="q">Người 15 tuổi phạm tội giết người…?</div>
+    <p class="summary">Có. Người từ đủ 14 đến dưới 16 tuổi chịu TNHS về tội giết người.</p>
+    <div class="block"><h4>📘 Theo văn bản</h4>
+      <ul><li>Từ đủ 14 đến dưới 16 tuổi chịu TNHS về tội đặc biệt nghiêm trọng
+        <sup><a href="#">[1]</a></sup></li></ul></div>
+    <strong>Căn cứ</strong>
+    <div class="cards">
+      <button class="card" onclick="document.getElementById('d1').showModal()">
+        <span class="n">[1]</span> <span class="where">Điều 12 khoản 2</span><br>
+        <span class="doc">100/2015/QH13</span></button>
+    </div>
+    <details class="warn"><summary>⚠️ 2 cảnh báo</summary><ul><li>…</li></ul></details>
+    <div class="follow"><span>Người 13 tuổi thì sao?</span></div>
+  </section>
+</div>
+
+<dialog id="d1">
+  <strong>[1] Điều 12 khoản 2 · 100/2015/QH13</strong>
+  <p>2. Người từ đủ 14 tuổi trở lên, nhưng chưa đủ 16 tuổi phải chịu trách nhiệm hình sự về tội
+    phạm rất nghiêm trọng, tội phạm đặc biệt nghiêm trọng quy định tại một trong các điều sau đây…</p>
+  <form method="dialog"><button class="toggle">Đóng</button></form>
+</dialog>
+
+<p class="note">Cần duyệt: (1) căn cứ dạng thẻ thay cho expander, bấm mở nguyên văn trong
+  <code>st.dialog</code>; trên điện thoại thẻ xếp 1 cột. (2) Nhiều cảnh báo gom vào một hộp đóng
+  (đã làm: <code>render.warnings</code>). (3) Nhận định viền chấm, nền xanh nhạt; Theo văn bản viền
+  liền: phân biệt bằng nhãn + viền, không chỉ bằng màu (D-026). Nội dung ví dụ là minh hoạ.</p>
+</body>
+</html>

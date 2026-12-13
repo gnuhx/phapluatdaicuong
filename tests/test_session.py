@@ -2,19 +2,19 @@
 
 from langgraph.checkpoint.memory import InMemorySaver
 
-from src.agents.session import ChatTurn, TurnOptions, history_from, run_stats
-from src.agents.single_agent import build_researcher
-from src.ingestion.embedder import BatchEmbedder
-from src.tools.document_service import DocumentService
-from src.tools.langchain_tools import make_tools
+from src.application.documents.document_service import DocumentService
+from src.application.research.session import ChatTurn, TurnOptions, history_from, run_stats
+from src.application.research.single_agent import build_researcher
+from src.infrastructure.llm.embedder import BatchEmbedder
+from src.infrastructure.tools.langchain_tools import make_tools
 from tests.conftest import FakeConversationStore, FakeEmbedder
 from tests.test_agent import K1, ScriptedModel, ai, call, draft, repo  # noqa: F401
 
 
 def graph_for(repo, replies, drafts, checkpointer=None):  # noqa: F811
     model = ScriptedModel(replies=replies, drafts=drafts)
-    tools = make_tools(DocumentService(repo, FakeEmbedder()))
-    return build_researcher(model, tools, repo, checkpointer), model
+    tools = make_tools(DocumentService(repo.chunk_store, repo.catalog, FakeEmbedder()))
+    return build_researcher(model, tools, repo.chunk_store, checkpointer), model
 
 
 def script():

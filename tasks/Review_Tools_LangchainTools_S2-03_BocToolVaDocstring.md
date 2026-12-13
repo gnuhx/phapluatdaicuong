@@ -19,6 +19,6 @@
 
 ## Kết quả (2026-12-12)
 
-- File: `src/tools/langchain_tools.py`
+- File: `src/infrastructure/tools/langchain_tools.py`
 - Output JSON: `id`, `van_ban`, `ten`, `vi_tri` (Chương > Điều > Khoản), `tieu_de`, `trich`, `score`, `sua_doi`, `canh_bao` (số đọc từ bản scan)
 - Lỗi tra cứu → `{"loi": "..."}` bằng tiếng Việt; lỗi hệ thống (DB timeout) cũng không làm sập vòng lặp agent
