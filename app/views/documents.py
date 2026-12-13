@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from pathlib import Path
 
+import httpx
 import pymupdf
 import streamlit as st
 from langgraph.types import Command
@@ -12,6 +13,7 @@ from langgraph.types import Command
 from app.charts import impact_section, land_use_section
 from app.common import (
     CHAT_PAGE,
+    ask,
     chunks_by_id,
     documents,
     get_charts,
@@ -27,7 +29,7 @@ from src.application.documents.deletion import delete_document
 from src.application.ingestion.impacts import run_for_document
 from src.application.ingestion.review_graph import build_ingest_graph
 from src.application.research.presenter import suggestion_tiers, toc_groups
-from src.bootstrap import chat_counter, get_llm, make_deps, prepare
+from src.bootstrap import chat_counter, get_llm, import_from_web, make_deps, prepare
 from src.domain.errors import DocumentError, MissingConfig
 from src.domain.models import SUPPORTED
 from src.domain.text import strip_breadcrumb
@@ -295,6 +297,11 @@ def checkpoint(q: dict, path: Path) -> None:
         st.markdown(f"#### {q['title']}")
         if q["step"] == "meta":
             m = q["meta"]
+            if q.get("trung_so_hieu"):
+                st.warning(f"Số hiệu {m['so_hieu']} đã có trong kho (file "
+                           f"{q['trung_so_hieu']}). Nạp tiếp thì hai văn bản cùng số hiệu, id "
+                           "chunk của file này sẽ kèm tên file (D-009). Nếu đây là cùng một "
+                           "văn bản, hãy dừng lại.", icon="⚠️")
             with st.form("meta"):
                 ten = st.text_input("Tên văn bản", m["ten"])
                 a, b, c = st.columns(3)
@@ -337,6 +344,11 @@ def result(job: dict, path: Path) -> None:
         st.warning(w)
     if state.get("status") == "indexed":
         st.page_link(CHAT_PAGE, label="Hỏi ngay về văn bản này", icon="💬")
+        if job.get("ask_again"):
+            if st.button(f"🔁 Hỏi lại: «{job['ask_again']}»", type="primary", key="ask_again"):
+                ask(job["ask_again"])
+                st.session_state.pop("web_import", None)
+                st.switch_page(CHAT_PAGE)
     if state.get("status") in ("preview", "indexed"):
         skip = state["bad_pages"] if state.get("ocr_choice") == "skip" else None
         doc = prepare(path, settings, skip_pages=skip)
@@ -369,17 +381,62 @@ def upload() -> None:
             path.write_bytes(uploaded.getvalue())
         else:
             path = settings.data_dir / chosen
-        st.session_state.job = {"thread": uuid.uuid4().hex, "path": str(path),
-                                "preview": preview, "question": None, "state": {}}
-        try:
-            step({"path": str(path), "auto": auto, "force": False})
-        except MissingConfig as exc:
-            del st.session_state["job"]
-            st.error(f"{exc} Điền theo .env.example, hoặc bật 'Chỉ xem trước chunk'.")
+        start_job(path, preview, auto)
 
     job = st.session_state.get("job")
-    if not job:
+    if job and not job.get("web"):
+        job_view(job)
+
+
+def start_job(path: Path, preview: bool, auto: bool, **extra) -> bool:
+    st.session_state.job = {"thread": uuid.uuid4().hex, "path": str(path), "preview": preview,
+                            "question": None, "state": {}, **extra}
+    try:
+        step({"path": str(path), "auto": auto, "force": False})
+    except MissingConfig as exc:
+        del st.session_state["job"]
+        st.error(f"{exc} Điền theo .env.example, hoặc bật 'Chỉ xem trước chunk'.")
+        return False
+    return True
+
+
+def web_import() -> None:
+    """Card 4: an official source from a chat answer -> original PDF -> the usual 3 checkpoints.
+
+    Shown above the tabs because Streamlit cannot open a tab from code."""
+    request = st.session_state.get("web_import")
+    if not request:
         return
+    with st.container(border=True):
+        st.markdown("#### 📥 Nạp văn bản tìm được trên web")
+        st.markdown(f"Nguồn: {request['url']}")
+        if not is_admin():
+            st.warning("Cần mã quản trị (ô 🔐 Quản trị ở sidebar) để nạp văn bản.")
+            return
+        job = st.session_state.get("job")
+        if not (job and job.get("web") == request["url"]):
+            st.caption("Hệ thống chỉ tải bản gốc (PDF) từ trang nhà nước, rồi chạy đủ 3 điểm "
+                       "duyệt như khi tải file lên. Không nạp bản HTML của trang.")
+            go, cancel = st.columns(2)
+            if go.button("⬇️ Tải bản gốc và bắt đầu nạp", type="primary", key="web_import_go"):
+                try:
+                    got = import_from_web(request["url"], settings)
+                except (DocumentError, httpx.HTTPError) as exc:
+                    st.error(f"Không nạp được: {exc}")
+                    return
+                note = "đã có sẵn trong data/raw" if got.existed else "đã lưu vào data/raw"
+                st.toast(f"{got.name}: {note}")
+                if start_job(settings.data_dir / got.name, preview=False, auto=False,
+                             web=request["url"], ask_again=request.get("question")):
+                    st.rerun()
+            if cancel.button("Huỷ", key="web_import_cancel"):
+                del st.session_state["web_import"]
+                st.rerun()
+            return
+        job_view(job)
+
+
+def job_view(job: dict) -> None:
     path = Path(job["path"])
     st.divider()
     st.subheader(path.name)
@@ -391,6 +448,7 @@ def upload() -> None:
 
 page_header("📂", "Tài liệu", "Kho văn bản agent tra cứu: xem mục lục, câu gợi ý, biểu đồ; "
             "nạp tài liệu mới qua 3 điểm duyệt.")
+web_import()
 browse_tab, upload_tab = st.tabs(["📚 Mục lục & câu gợi ý", "⬆️ Nạp tài liệu"])
 with browse_tab:
     browse()

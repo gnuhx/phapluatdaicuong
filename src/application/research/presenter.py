@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 TIERS = {"tra_cuu": "Tra cứu", "giai_thich": "Giải thích", "phan_tich": "Phân tích"}
-STEP_ICONS = {"thought": "💭", "tool_call": "🔧", "tool_result": "📄", "verify": "✅",
+STEP_ICONS = {"thought": "💭", "tool_call": "🔧", "tool_result": "📄", "web": "🌐", "verify": "✅",
               "handoff": "📋", "answer": "💬", "error": "❌"}
 PHASES = {"researcher": "🔎 Researcher", "handoff": "📋 Bàn giao (ResearchNotes)",
           "writer": "✍️ Writer"}

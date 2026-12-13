@@ -49,6 +49,7 @@ def run_sync(make: Callable[[], Coroutine[Any, Any, Any]]) -> Any:
 class FusionResult:
     variants: list[str]  # the rewritten queries (the original is searched too)
     hits: list[SearchHit] = field(default_factory=list)
+    best: float = 0.0  # best cosine score over every phrasing (RRF scores are not comparable)
 
 
 class FusionRetriever:
@@ -67,4 +68,5 @@ class FusionRetriever:
                 asyncio.to_thread(self.chunks.search, v, per_query, filters) for v in vectors))
 
         rankings = run_sync(search_all)
-        return FusionResult(variants, rrf(rankings, k))
+        best = max((h.score for ranking in rankings for h in ranking), default=0.0)
+        return FusionResult(variants, rrf(rankings, k), best)

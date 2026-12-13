@@ -20,7 +20,7 @@ from langgraph.prebuilt import ToolNode
 
 from src.application.research.prompts import ANSWER_PROMPT, RETRY_PROMPT, SYSTEM_PROMPT
 from src.application.research.state import ResearchState
-from src.application.research.verify import current_turn, seen_ids
+from src.application.research.verify import current_turn, seen_ids, seen_pages, today
 from src.domain.citations import check, finalize
 from src.domain.contracts import AnswerDraft
 from src.domain.ports import ChunkStore
@@ -56,7 +56,7 @@ def build_researcher(llm: BaseChatModel, tools: list[BaseTool], chunks: ChunkSto
             problems = "; ".join(f"{k} ({v})" for k, v in result.problems.items())
             return {"attempts": attempts + 1,
                     "feedback": RETRY_PROMPT.format(problems=problems), "answer": None}
-        final = finalize(draft, result)
+        final = finalize(draft, result, seen_pages(state["messages"]), today())
         return {"answer": final.model_dump(), "feedback": None,
                 "messages": [AIMessage(final.tom_tat)]}
 

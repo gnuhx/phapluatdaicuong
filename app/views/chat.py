@@ -118,7 +118,8 @@ for i, msg in enumerate(messages):
         if msg["role"] == "user":
             st.markdown(msg["text"])
         else:
-            render.assistant_message(msg, key=f"{st.session_state.thread_id}|{i}")
+            asked = messages[i - 1].get("text") if i and messages[i - 1]["role"] == "user" else None
+            render.assistant_message(msg, key=f"{st.session_state.thread_id}|{i}", question=asked)
 
 question = composer_draft()
 typed = st.chat_input("Nhập câu hỏi về văn bản pháp luật…")

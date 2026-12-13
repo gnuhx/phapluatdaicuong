@@ -18,8 +18,8 @@ from langgraph.errors import GraphRecursionError
 
 from src.application.research.single_agent import new_turn
 
-EventType = Literal["thought", "tool_call", "tool_result", "verify", "handoff", "answer",
-                    "error"]
+EventType = Literal["thought", "tool_call", "tool_result", "web", "verify", "handoff",
+                    "answer", "error"]
 RECURSION_LIMIT = 30  # hard stop for the graph; the agent itself answers after 6 tool rounds
 
 
@@ -70,7 +70,10 @@ def _events(node: str, out: dict[str, Any], ms: int) -> Iterator[AgentEvent]:
                              data={"draft": text}, tokens=tokens, ms=ms)
     elif node == "tools":
         for msg in out["messages"]:
-            if isinstance(msg, ToolMessage):
+            if isinstance(msg, ToolMessage) and msg.name == "web_search":
+                summary, data = _summarize_web(msg)
+                yield AgentEvent("web", node, summary, data={"name": msg.name, **data}, ms=ms)
+            elif isinstance(msg, ToolMessage):
                 summary, data = _summarize(msg)
                 yield AgentEvent("tool_result", node, summary,
                                  data={"name": msg.name, **data}, ms=ms)
@@ -96,7 +99,9 @@ def _events(node: str, out: dict[str, Any], ms: int) -> Iterator[AgentEvent]:
             answer = out["answer"]
             n = len(answer.get("can_cu", []))
             warn = answer.get("canh_bao") or []
+            web = len(answer.get("tu_web") or [])
             yield AgentEvent("verify", node, f"Kiểm tra trích dẫn: {n} căn cứ hợp lệ"
+                             + (f", {web} trích dẫn web khớp nguyên văn" if web else "")
                              + (f", {len(warn)} cảnh báo." if warn else "."),
                              data={"warnings": warn}, ms=ms)
             yield AgentEvent("answer", node, answer.get("tom_tat", ""), data=answer)
@@ -126,8 +131,14 @@ def _summarize(msg: ToolMessage) -> tuple[str, dict[str, Any]]:
     if isinstance(value, dict) and "ket_qua" in value:  # Fusion RAG
         hits, variants = value["ket_qua"], value.get("bien_the", [])
         top = ", ".join(v["id"] for v in hits[:3])
-        return (f"Fusion RAG: {len(variants)} biến thể · {len(hits)} đoạn sau RRF, cao nhất: "
-                f"{top}"), {"ids": [v["id"] for v in hits], "variants": variants, "hits": hits}
+        summary = (f"Fusion RAG: {len(variants)} biến thể · {len(hits)} đoạn sau RRF, cao nhất: "
+                   f"{top}")
+        if value.get("kho_co_the_thieu"):
+            summary = "⚠️ Kho có thể thiếu · " + summary
+        elif value.get("ghi_chu"):
+            summary = "🔁 Tìm lại bằng thuật ngữ pháp lý · " + summary
+        return summary, {"ids": [v["id"] for v in hits], "variants": variants, "hits": hits,
+                         "note": value.get("ghi_chu")}
     if isinstance(value, list) and value and "score" in value[0]:
         top = ", ".join(f"{v['id']} ({v['score']})" for v in value[:3])
         return f"{len(value)} đoạn, cao nhất: {top}", {"ids": [v["id"] for v in value],
@@ -146,10 +157,31 @@ def _summarize(msg: ToolMessage) -> tuple[str, dict[str, Any]]:
     return str(value)[:200], {"value": value}
 
 
+def _summarize_web(msg: ToolMessage) -> tuple[str, dict[str, Any]]:
+    """web_search result -> 'Web: 3 trang (2 chính thức): vbpl.vn, ...' plus the page list."""
+    try:
+        value = json.loads(msg.content)
+    except (TypeError, ValueError):
+        return "Web: " + str(msg.content)[:200], {}
+    if "loi" in value:
+        return f"Lỗi tra web: {value['loi']}", {"error": value["loi"]}
+    pages = value.get("ket_qua_web", [])
+    official = sum(1 for p in pages if p.get("chinh_thuc"))
+    hosts = ", ".join(p.get("ten_mien", "") for p in pages)
+    summary = (f"Tra web (ngoài kho): {len(pages)} trang, {official} chính thức"
+               + (f": {hosts}" if hosts else ""))
+    if any(p.get("nghi_chen_lenh") for p in pages):
+        summary += " · ⚠️ có trang chứa câu ra lệnh cho trợ lý, đã cắt"
+    links = [{k: p.get(k) for k in ("tieu_de", "url", "ten_mien", "chinh_thuc",
+                                    "nguon_tham_khao", "nghi_chen_lenh") if p.get(k) is not None}
+             for p in pages]
+    return summary, {"query": value.get("truy_van"), "pages": links}
+
+
 # ---- terminal ----------------------------------------------------------------------
 
 STYLES = {"thought": ("💭", "cyan"), "tool_call": ("🔧", "yellow"),
-          "tool_result": ("📄", "green"), "verify": ("✅", "magenta"),
+          "tool_result": ("📄", "green"), "web": ("🌐", "bright_blue"), "verify": ("✅", "magenta"),
           "handoff": ("🤝", "blue"), "answer": ("💬", "bold white"), "error": ("❌", "red")}
 
 

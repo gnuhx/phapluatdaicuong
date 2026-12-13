@@ -27,12 +27,21 @@ OTHER_LAW = re.compile(r"[^.;\n]{0,40}?của (?:Luật|Nghị định|Thông tư
 LETTERS = "a b c d đ e g h i k l m n o p q r s t u v x y".split()
 
 
+RETRIED = "Câu tìm gốc không khớp rõ đoạn nào; đã thử lại bằng thuật ngữ pháp lý."
+MAYBE_MISSING = ("Cả câu gốc lẫn các câu viết lại bằng thuật ngữ pháp lý đều không khớp rõ: "
+                 "kho có thể không có văn bản cho phần này.")
+
+
 class DocumentService:
     def __init__(self, chunks: ChunkStore, catalog: DocumentCatalog, embedder: Embedder,
-                 default_k: int = 5, fusion: FusionRetriever | None = None):
+                 default_k: int = 5, fusion: FusionRetriever | None = None,
+                 retry: FusionRetriever | None = None, weak_score: float = 0.0):
         self.chunks, self.catalog = chunks, catalog
         self.embedder, self.default_k = embedder, default_k
         self.fusion = fusion  # set: every search runs Fusion RAG (multi-query + RRF)
+        # set: a plain search whose best score is below weak_score is run again through
+        # Fusion (legal-term rewrites) before anyone may conclude the store lacks it.
+        self.retry, self.weak_score = retry, weak_score
 
     # ---- 1. list_documents -----------------------------------------------------
 
@@ -89,23 +98,33 @@ class DocumentService:
             if linh_vuc:
                 filters["linh_vuc"] = linh_vuc.lower()
         k = max(1, min(int(k or self.default_k), 10))
-        variants, hits = self._search(query, k, filters or None)
+        variants, hits, best = self._search(query, k, filters or None)
         if not hits and filters and not so_hieu:
-            variants, hits = self._search(query, k, None)  # a wrong guess must not hide all
+            variants, hits, best = self._search(query, k, None)  # a wrong guess must not hide all
         exact = self._exact_articles(query, filters.get("source"))
+        notes: dict[str, Any] = {}
+        if not exact and best < self.weak_score:
+            if self.fusion is None and self.retry is not None:
+                result = self.retry.search(query, k, filters or None)
+                variants, hits, best = result.variants, result.hits, result.best
+                notes["ghi_chu"] = RETRIED
+            if best < self.weak_score and (self.fusion is not None or self.retry is not None):
+                notes |= {"kho_co_the_thieu": True, "ghi_chu": MAYBE_MISSING}
         seen = {c["id"] for c in exact}
         found = exact + [{**_cite(hit.chunk), "score": round(hit.score, 4),
                           "trich": excerpt(hit.chunk.text)}
                          for hit in hits if hit.chunk.id not in seen][:k]
-        if self.fusion is None:
+        if self.fusion is None and not notes:
             return found
-        return {"bien_the": variants, "ket_qua": found}
+        return {"bien_the": variants, "ket_qua": found, **notes}
 
     def _search(self, query: str, k: int, filters: dict[str, Any] | None):
+        """(variants, hits, best cosine score)."""
         if self.fusion is not None:
             result = self.fusion.search(query, k, filters)
-            return result.variants, result.hits
-        return [], self.chunks.search(self.embedder.embed([query])[0], k, filters)
+            return result.variants, result.hits, result.best
+        hits = self.chunks.search(self.embedder.embed([query])[0], k, filters)
+        return [], hits, max((h.score for h in hits), default=0.0)
 
     def _exact_articles(self, query: str, source: str | None) -> list[dict[str, Any]]:
         """'Điều 9 có bị sửa đổi không?': vectors do not match article numbers, so fetch

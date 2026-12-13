@@ -8,9 +8,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from src.domain.contracts import AnswerDraft, Citation, LegalAnswer
+from src.domain.contracts import AnswerDraft, Citation, LegalAnswer, WebCitation, WebStatement
 from src.domain.ports import ChunkStore
-from src.domain.text import excerpt
+from src.domain.text import excerpt, quote_found
 
 
 @dataclass
@@ -37,8 +37,32 @@ def check(draft: AnswerDraft, chunks: ChunkStore, seen: set[str]) -> VerifyResul
     return result
 
 
-def finalize(draft: AnswerDraft, result: VerifyResult) -> LegalAnswer:
-    """Drop invalid citations (and statements left without any), resolve the rest."""
+def check_web(items: list[WebStatement], pages: dict[str, dict[str, Any]],
+              today: str = "") -> tuple[list[WebCitation], list[str]]:
+    """Keep a web statement only if its url came from web_search in this turn and its quote is
+    in that page's text (quote_found: no accents/spacing/punctuation, at least 12 chars)."""
+    kept, warnings = [], []
+    for item in items:
+        page = pages.get(item.url.strip())
+        if page is None:
+            warnings.append(f"Đã bỏ ý từ web vì đường dẫn không do web_search trả về: "
+                            f"«{item.noi_dung}» ({item.url})")
+        elif not quote_found(item.trich, page.get("noi_dung", "")):
+            warnings.append(f"Đã bỏ ý từ web vì câu trích không có nguyên văn trong trang "
+                            f"{page.get('ten_mien') or item.url}: «{item.noi_dung}»")
+        else:
+            kept.append(WebCitation(**item.model_dump(), tieu_de=page.get("tieu_de", ""),
+                                    ten_mien=page.get("ten_mien", ""),
+                                    chinh_thuc=bool(page.get("chinh_thuc")), ngay_truy_cap=today))
+    return kept, warnings
+
+
+def finalize(draft: AnswerDraft, result: VerifyResult,
+             pages: dict[str, dict[str, Any]] | None = None, today: str = "") -> LegalAnswer:
+    """Drop invalid citations (and statements left without any), resolve the rest.
+
+    Web statements are checked against `pages` (what web_search returned this turn); without
+    pages every web statement is dropped."""
     warnings, kept = [], []
     for s in draft.theo_van_ban:
         valid = [i for i in s.can_cu if i in result.found and i not in result.problems]
@@ -58,8 +82,10 @@ def finalize(draft: AnswerDraft, result: VerifyResult) -> LegalAnswer:
                                   trich=excerpt(result.found[i].text, 300)))
     if any(result.found[i].metadata.get("so_lieu_can_kiem") for i in order):
         warnings.append("Có số liệu đọc từ bản scan chưa chắc chắn: nên đối chiếu bản gốc.")
-    answer = LegalAnswer(**draft.model_dump(exclude={"theo_van_ban"}),
-                         theo_van_ban=kept, can_cu=citations, canh_bao=warnings)
+    web, web_warnings = check_web(draft.tu_web, pages or {}, today)
+    answer = LegalAnswer(**draft.model_dump(exclude={"theo_van_ban", "tu_web"}),
+                         theo_van_ban=kept, tu_web=web, can_cu=citations,
+                         canh_bao=warnings + web_warnings)
     if order and all(result.found[i].metadata.get("loai_van_ban") == "KHÁC" for i in order):
         answer.mien_tru = ""  # only internal documents (handbook, FAQ): no lawyer disclaimer
     return answer

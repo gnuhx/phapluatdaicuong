@@ -12,17 +12,15 @@ question. This module holds the pure rules; the LLM run is application/ingestion
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
 from src.domain.models import Chunk
-from src.domain.text import fold
+from src.domain.text import MIN_QUOTE, fold, quote_found  # noqa: F401 (re-export)
 
 BATCH_CHARS = 8000  # passages per LLM call; one Điều or one appendix usually fits
-MIN_QUOTE = 12  # shorter quotes prove nothing
 SKIP_KINDS = {"mo_dau"}  # preamble: legal bases, no impact on anyone
 
 # Columns for documents without chapters. A planning decision is read by land-use item.
@@ -101,16 +99,6 @@ def batches(chunks: list[Chunk], limit: int = BATCH_CHARS) -> list[list[Chunk]]:
         out[-1].append(c)
         size += len(c.text)
     return out
-
-
-def _squash(text: str) -> str:
-    return re.sub(r"[\W_]+", " ", fold(text)).strip()
-
-
-def quote_found(quote: str, text: str) -> bool:
-    """The quote is in the passage, ignoring case, accents, spacing and punctuation."""
-    q = _squash(quote)
-    return len(q) >= MIN_QUOTE and q in _squash(text)
 
 
 def clean(items: list[ImpactItem], batch: list[Chunk], groups: list[str], columns: Columns,

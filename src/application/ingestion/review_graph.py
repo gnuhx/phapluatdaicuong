@@ -85,8 +85,12 @@ def build_ingest_graph(deps: IngestDeps, checkpointer: BaseCheckpointSaver | Non
     def review_meta(state: IngestState) -> dict:
         if state.get("auto"):
             return {}
+        so_hieu = state["meta"].get("so_hieu")
+        owner = deps.stores.catalog.so_hieu_owner(so_hieu) if deps.stores and so_hieu else None
+        if owner == Path(state["path"]).name:
+            owner = None  # re-ingesting the same file is not a duplicate
         answer = interrupt({"step": "meta", "title": "① Kiểm tra thông tin văn bản",
-                            "meta": state["meta"]})
+                            "meta": state["meta"], "trung_so_hieu": owner})
         meta = {**state["meta"], **(answer or {}).get("meta", {})}
         reviewed("meta", state, state["meta"], meta)
         return {"meta": meta}

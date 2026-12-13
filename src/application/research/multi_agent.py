@@ -34,7 +34,7 @@ from src.application.research.single_agent import (
     without_pending_calls,
 )
 from src.application.research.state import ResearchState
-from src.application.research.verify import current_turn, seen_ids
+from src.application.research.verify import current_turn, seen_ids, seen_pages, today
 from src.domain.citations import check, finalize
 from src.domain.contracts import AnswerDraft, ResearchNotes
 from src.domain.ports import ChunkStore
@@ -70,7 +70,9 @@ def build_multi_agent(llm: BaseChatModel, tools: list[BaseTool], chunks: ChunkSt
         out = writer_model.invoke([SystemMessage(WRITER_PROMPT), HumanMessage(prompt)])
         draft = out["parsed"] or AnswerDraft(
             tom_tat="Không tạo được câu trả lời.", theo_van_ban=[], nhan_dinh=[],
-            can_them_nguon=list(state["notes"].get("gaps", [])), cau_hoi_goi_y=[])
+            can_them_nguon=list(state["notes"].get("gaps", [])),
+            van_ban_thieu=list(state["notes"].get("van_ban_thieu", [])),
+            tu_web=list(state["notes"].get("web_findings", [])), cau_hoi_goi_y=[])
         return {"draft": draft.model_dump(), "usage": _usage(out)}
 
     def verify(state: MultiState) -> dict:
@@ -81,7 +83,7 @@ def build_multi_agent(llm: BaseChatModel, tools: list[BaseTool], chunks: ChunkSt
             problems = "; ".join(f"{k} ({v})" for k, v in result.problems.items())
             return {"attempts": attempts + 1, "answer": None,
                     "feedback": WRITER_RETRY_PROMPT.format(problems=problems)}
-        final = finalize(draft, result)
+        final = finalize(draft, result, seen_pages(state["messages"]), today())
         return {"answer": final.model_dump(), "feedback": None,
                 "messages": [AIMessage(final.tom_tat)]}
 

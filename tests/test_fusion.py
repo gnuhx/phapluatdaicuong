@@ -118,3 +118,45 @@ def test_rewriter_cleans_dedupes_and_caps():
 
 def test_rewriter_failure_falls_back_to_plain_query():
     assert make_rewriter(FakeLLM(error=RuntimeError("down")))("x") == []
+
+
+# ---- "kho thiếu" only after a legal-term retry (Sprint 7) ----------------------------------
+
+D12 = f"{BLHS}::D12"
+
+
+def weak_then_strong(weak, strong):
+    """Plain search: query 0 -> weak hit. Retry: rewrites are queries 1.. -> strong hit."""
+    repo = RankingRepo([[hit("faq::C1", weak)], [SearchHit(chunk(D12, ["Điều 12"], "Điều 12. "
+                                                                  "Tuổi chịu TNHS"), strong)]])
+    rewrites = []
+
+    def rewriter(q):
+        rewrites.append(q)
+        return ["tuổi chịu trách nhiệm hình sự"]
+
+    retry = FusionRetriever(repo.chunk_store, IndexEmbedder(), rewriter)
+    service = DocumentService(repo.chunk_store, repo.catalog, IndexEmbedder(), retry=retry,
+                              weak_score=0.7)
+    return service, rewrites
+
+
+def test_weak_everyday_question_is_retried_in_legal_terms():
+    service, rewrites = weak_then_strong(weak=0.6, strong=0.82)
+    out = service.search_documents("trẻ 5 tuổi gây tai nạn rồi bỏ trốn")
+    assert rewrites == ["trẻ 5 tuổi gây tai nạn rồi bỏ trốn"]
+    assert out["bien_the"] == ["tuổi chịu trách nhiệm hình sự"]
+    assert D12 in [h["id"] for h in out["ket_qua"]] and "thuật ngữ pháp lý" in out["ghi_chu"]
+    assert "kho_co_the_thieu" not in out
+
+
+def test_still_weak_after_retry_flags_a_possible_gap():
+    service, _ = weak_then_strong(weak=0.6, strong=0.62)
+    out = service.search_documents("bồi thường khi con nhỏ gây tai nạn")
+    assert out["kho_co_the_thieu"] is True and "kho có thể không có" in out["ghi_chu"]
+
+
+def test_strong_search_is_not_retried_and_stays_a_list():
+    service, rewrites = weak_then_strong(weak=0.9, strong=0.95)
+    out = service.search_documents("nghỉ phép năm")
+    assert isinstance(out, list) and not rewrites  # no extra LLM call

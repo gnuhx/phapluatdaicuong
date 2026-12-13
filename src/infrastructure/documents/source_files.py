@@ -34,6 +34,17 @@ class LocalSourceFiles:
             f.write(name + "\n")  # S3 may hold it even if the local copy is already gone
         return removed
 
+    def exists(self, name: str) -> bool:
+        return (self.data_dir / Path(name).name).is_file()
+
+    def save(self, name: str, data: bytes) -> str:
+        """Write a new file into data/raw. Never overwrites: callers pick a free name."""
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        path = self.data_dir / Path(name).name  # never leave the data folder
+        with path.open("xb") as f:  # "x": fail instead of replacing an indexed original
+            f.write(data)
+        return str(path)
+
     def _drop_ocr_cache(self, path: Path) -> list[str]:
         removed = []
         try:

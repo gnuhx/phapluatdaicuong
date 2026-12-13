@@ -18,12 +18,20 @@ class Settings(BaseSettings):
     mongodb_db: str = "phapluat"
     # Admin actions (delete all chats, delete documents). Unset: the buttons are hidden.
     admin_token: SecretStr | None = None
+    # web_search tool (D-032): no key -> the tool is not offered, the agent uses the store only
+    tavily_api_key: SecretStr | None = None
+    web_domains: str = "vbpl.vn,gov.vn,chinhphu.vn,quochoi.vn"  # official sources, comma list
+    web_max_pages: int = 3
+    web_max_chars: int = 3000  # per page, after cleaning
 
     chat_model: str = "gpt-5.4-mini"
     embed_model: str = "text-embedding-3-small"
     embed_dimensions: int = 1536  # must match embed_model; changing it means re-indexing
 
     top_k: int = 5
+    # Best Atlas score below this: the search is retried with legal-term rewrites, and if it
+    # stays below, the tool flags "kho_co_the_thieu" (measured: related 0.72+, unrelated ~0.63).
+    weak_score: float = 0.70
     fusion_variants: int = 4  # Fusion RAG: rewritten queries per search (plus the original)
     # MCP: set MCP_URL (e.g. http://mcp:8000/mcp) and the agent gets its tools from the MCP
     # server instead of calling MongoDB directly. FUSION_RAG is the server's own default.

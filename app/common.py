@@ -21,6 +21,7 @@ from src.domain.ports import ConversationStore, Stores
 
 settings = get_settings()
 CHAT_PAGE = "views/chat.py"  # st.switch_page target, relative to streamlit_app.py
+DOCS_PAGE = "views/documents.py"
 HISTORY_LIMIT = 30  # conversations listed in the sidebar
 MODES = {"single": "Single agent", "multi": "Multi-agent (Researcher → Writer)"}
 

@@ -84,7 +84,7 @@ def test_question_runs_agent_shows_steps_answer_and_saves(ui):
     (conv,) = store.rows.values()
     assert [m["role"] for m in conv["messages"]] == ["user", "assistant"]
     page = texts(at)
-    assert "Theo văn bản" in page and "Người từ đủ 16 tuổi chịu TNHS [1]" in page
+    assert "Theo tài liệu trong kho" in page and "Người từ đủ 16 tuổi chịu TNHS [1]" in page
     assert any("Nhận định" in i.value for i in at.info)
     assert not at.warning  # empty "Cần thêm nguồn" block is hidden
     assert [e.label for e in at.expander] == ["[1] Điều 12 khoản 1 · 100/2015/QH13"]
@@ -378,3 +378,23 @@ def test_history_grouped_by_day_and_many_warnings_folded(ui):
 
     folded = AppTest.from_function(page).run()
     assert not folded.warning and folded.expander[0].label.startswith("⚠️ 3 cảnh báo")
+
+
+def test_web_step_lists_links_with_source_tags():
+    def page():
+        from app import render
+
+        render.step({"type": "web", "node": "tools", "content": "Tra web (ngoài kho): 3 trang",
+                     "data": {"pages": [
+                         {"tieu_de": "BLDS 2015", "url": "https://vbpl.vn/a", "chinh_thuc": True},
+                         {"tieu_de": "Bài báo", "url": "https://bao.vn/b (x)", "chinh_thuc": False,
+                          "nghi_chen_lenh": True},
+                         {"tieu_de": "Lạ", "url": "javascript:alert(1)", "chinh_thuc": False}]}})
+
+    at = AppTest.from_function(page).run()
+    text = "\n".join(m.value for m in at.markdown)
+    assert "🌐 **Web**" in text
+    assert "[BLDS 2015](https://vbpl.vn/a) · :gray[🏛️ chính thức]" in text
+    assert "(https://bao.vn/b%20(x%29)" in text  # space and ")" cannot end the link early
+    assert "đã cắt câu ra lệnh" in text
+    assert "javascript:" not in text and "- Lạ ·" in text

@@ -17,13 +17,14 @@ docker compose -f compose.yaml -f infra/docker-compose.prod.yml down
 Ước tính chi phí: t3.small khoảng 0,026 USD/giờ (khoảng 19 USD/tháng nếu chạy liên tục; tắt máy khi
 không dùng). Elastic IP miễn phí khi gắn vào máy đang chạy, tính phí khi máy tắt. S3 và CloudWatch vài cent.
 
-1. **SSM Parameter Store** (Systems Manager → Parameter Store → Create parameter), tạo 4 tham số:
+1. **SSM Parameter Store** (Systems Manager → Parameter Store → Create parameter), tạo 4 tham số (thêm `TAVILY_API_KEY` nếu muốn bật tra web):
    | Tên | Loại | Giá trị |
    |---|---|---|
    | `/phapluat/OPENAI_API_KEY` | SecureString | khoá OpenAI |
    | `/phapluat/MONGODB_URI` | SecureString | chuỗi kết nối Atlas |
    | `/phapluat/MONGODB_DB` | String | tên database (giống `.env` ở máy bạn) |
    | `/phapluat/ADMIN_TOKEN` | SecureString | mã quản trị (xoá lịch sử, xoá tài liệu); bỏ qua thì ẩn các nút đó |
+   | `/phapluat/TAVILY_API_KEY` | SecureString | khoá Tavily cho tool `web_search` (D-032); bỏ qua thì tool tắt, agent chỉ dùng kho |
 
    Có thể thêm tham số khác dạng `/phapluat/CHAT_MODEL`, `/phapluat/FUSION_RAG`...: mọi tham số dưới
    `/phapluat/` đều thành biến môi trường của container.

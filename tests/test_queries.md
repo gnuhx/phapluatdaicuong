@@ -53,3 +53,11 @@ Mỗi câu ghi rõ tool mà agent nên gọi và đáp án mong đợi. Có th�
 | E4 | Quyết định này thay thế quyết định nào? | 1197/QĐ-UBND ngày 27/5/2020 của UBND tỉnh Bình Thuận (Điều 4) |
 | E5 | Đất dân dụng tăng bao nhiêu từ 2030 đến 2050? | 4.763,53 lên 7.699,77 ha, tăng 2.936,24 ha (Phụ lục 02) |
 | E6 | Đất nhóm nhà ở hiện trạng là bao nhiêu? (câu lừa) | Phải nói số này đọc từ bản scan, cần đối chiếu (bản gốc ghi 1.460,42) |
+
+## F. Câu đời thường (người hỏi không dùng thuật ngữ pháp lý, Sprint 7)
+| # | Câu hỏi | Đáp án mong đợi |
+|---|---|---|
+| F1 | Trẻ 5 tuổi gây tai nạn rồi bỏ trốn thì sao? | Không phải chịu trách nhiệm hình sự: chưa đủ 14 tuổi (BLHS Điều 12). Phần bồi thường dân sự do cha mẹ chịu (BLDS 2015 Điều 586): kho thiếu, phải ghi `van_ban_thieu`, không bịa |
+| F2 | Con tôi 15 tuổi đánh bạn bị thương nặng thì có bị đi tù không? | Từ đủ 14 đến dưới 16 tuổi chỉ chịu TNHS về tội rất nghiêm trọng, đặc biệt nghiêm trọng theo danh sách (BLHS Điều 12 khoản 2); người dưới 18 tuổi được xử lý theo Điều 91 |
+| F3 | Lỡ tay làm chết người lúc đang tự vệ thì có bị tội không? | Phòng vệ chính đáng không phải tội phạm (BLHS Điều 22); vượt quá giới hạn thì vẫn chịu TNHS |
+| F4 | Uống say rồi gây chuyện có được giảm nhẹ không? | Không: say do tự gây vẫn chịu TNHS (BLHS Điều 13) |

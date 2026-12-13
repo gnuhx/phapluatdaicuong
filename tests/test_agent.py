@@ -162,7 +162,7 @@ def test_query_file_parses_every_group():
     from scripts.run_queries import load_queries, select
 
     rows = load_queries()
-    assert {r["group"] for r in rows} == set("ABCDE")
+    assert {r["group"] for r in rows} == set("ABCDEF")
     a3 = next(r for r in rows if r["id"] == "A3")
     assert "employee_handbook" in a3["hint"] and a3["expected"].startswith("800.000")
     assert [r["id"] for r in select(rows, "b1, c3", None)] == ["B1", "C3"]

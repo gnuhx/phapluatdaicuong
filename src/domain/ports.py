@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from src.domain.models import Chunk, Line, LoadedDocument, PreparedDocument, SearchHit
+from src.domain.web import FetchedFile, WebPage
 
 
 class Embedder(Protocol):
@@ -129,6 +130,12 @@ class SourceFiles(Protocol):
         """Remove one file everywhere it is kept; returns what was removed. Idempotent."""
         ...
 
+    def exists(self, name: str) -> bool: ...
+
+    def save(self, name: str, data: bytes) -> str:
+        """Write a new original file (bare name, no folders); returns its path."""
+        ...
+
 
 class IngestConfig(Protocol):
     """The settings ingestion needs. Settings satisfies it, so use cases never import it."""
@@ -155,6 +162,25 @@ class TextSplitter(Protocol):
 
     def chunk(self, lines: list[Line], prefix: str, short_name: str,
               markdown: bool) -> list[Chunk]: ...
+
+
+class WebSearchEngine(Protocol):
+    """A web search service that also returns each page's text (Tavily now)."""
+
+    def search(self, query: str, max_results: int,
+               include_domains: list[str] | None = None) -> list[WebPage]: ...
+
+
+class WebFetcher(Protocol):
+    """Downloads one url (following redirects only to allowed hosts), at most `max_bytes`."""
+
+    def fetch(self, url: str, max_bytes: int) -> FetchedFile: ...
+
+
+class WebLookup(Protocol):
+    """What the `web_search` tool calls (application/research/web.WebResearch)."""
+
+    def search(self, query: str) -> dict[str, Any]: ...
 
 
 @dataclass

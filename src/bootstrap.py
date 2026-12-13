@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from src.application.documents.charts import ChartService
     from src.application.documents.document_service import DocumentService
     from src.application.ingestion.review_graph import IngestDeps
+    from src.application.research.web import WebResearch
     from src.infrastructure.documents.fallback_chunker import FallbackChunker
     from src.infrastructure.documents.ocr import OcrEngine
     from src.infrastructure.documents.reader import FileReader
@@ -41,6 +42,7 @@ __all__ = [
     "chat_counter", "connect_stores", "document_service", "file_reader", "get_llm",
     "get_settings", "ingest", "ingest_deps", "local_service", "make_deps", "make_ocr",
     "make_tools", "mongo_stores", "prepare", "run_tool", "source_files", "splitter", "usage",
+    "import_from_web", "web_domains", "web_research",
 ]
 
 log = logging.getLogger(__name__)
@@ -164,12 +166,12 @@ def document_service(settings: Settings, stores: Stores, k: int | None = None,
     from src.application.documents.query_rewriter import make_rewriter
 
     emb = embedder(settings)
-    retriever = None
-    if fusion:
-        rewriter = make_rewriter(get_llm(settings), settings.fusion_variants)
-        retriever = FusionRetriever(stores.chunk_store, emb, rewriter)
+    rewriter = make_rewriter(get_llm(settings), settings.fusion_variants)
+    retriever = FusionRetriever(stores.chunk_store, emb, rewriter)
+    # Fusion on: every search is rewritten. Off: only weak searches are (one LLM call each).
     return DocumentService(stores.chunk_store, stores.catalog, emb, k or settings.top_k,
-                           fusion=retriever)
+                           fusion=retriever if fusion else None,
+                           retry=None if fusion else retriever, weak_score=settings.weak_score)
 
 
 def local_service(settings: Settings, stores: Stores | None = None,
@@ -208,8 +210,44 @@ def agent_tools(settings: Settings, stores: Stores | None = None,
         log.info("MCP tools discovered at %s: %s", settings.mcp_url, [t.name for t in found])
         # The answering agent stays read-only: a sentence planted in a document must never
         # be able to make it write to the store (ingest_file is for people, not the agent).
-        return [t for t in found if t.name in READ_TOOLS]
-    return make_tools(local_service(settings, stores, k, fusion))
+        tools = [t for t in found if t.name in READ_TOOLS]
+    else:
+        tools = make_tools(local_service(settings, stores, k, fusion))
+    web = web_research(settings)
+    if web is not None:
+        from src.infrastructure.tools.langchain_tools import make_web_tool
+
+        tools.append(make_web_tool(web))
+    return tools
+
+
+def web_domains(settings: Settings) -> list[str]:
+    return [d.strip() for d in settings.web_domains.split(",") if d.strip()]
+
+
+def import_from_web(page_url: str, settings: Settings):
+    """Download the original PDF behind an official page into data/raw (D-034).
+
+    Needs no API key. Returns ImportedFile; raises DocumentError with a Vietnamese message."""
+    from src.application.documents.web_import import download_original
+    from src.domain.web import is_preferred
+    from src.infrastructure.web.fetcher import HttpFetcher
+
+    domains = web_domains(settings)
+    fetcher = HttpFetcher(lambda url: is_preferred(url, domains))
+    return download_original(page_url, fetcher, source_files(settings), domains)
+
+
+def web_research(settings: Settings) -> WebResearch | None:
+    """The web fallback (D-032), or None without TAVILY_API_KEY: then the tool is not offered."""
+    if settings.tavily_api_key is None or not settings.tavily_api_key.get_secret_value():
+        return None
+    from src.application.research.web import WebResearch
+    from src.infrastructure.web.tavily import TavilySearch
+
+    return WebResearch(TavilySearch(settings.tavily_api_key.get_secret_value()),
+                       web_domains(settings),
+                       settings.web_max_pages, settings.web_max_chars)
 
 
 def build_agent(settings: Settings, mode: str = "single", fusion: bool = False,

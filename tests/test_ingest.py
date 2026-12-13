@@ -278,3 +278,15 @@ def test_preview_needs_no_credentials(law, settings):
 
 def test_unique_groups():
     assert unique(["Cư dân", " cư  dân", "", "Cu dan"]) == ["Cư dân"]
+
+
+def test_meta_checkpoint_warns_when_the_so_hieu_is_already_in_the_store(law, repo, embedder,
+                                                                         settings):
+    graph = make_graph(repo, embedder, settings)
+    graph.invoke({"path": str(law), "auto": True}, {"configurable": {"thread_id": "dup1"}})
+    again = graph.invoke({"path": str(law), "force": True}, {"configurable": {"thread_id": "dup2"}})
+    assert again["__interrupt__"][0].value["trung_so_hieu"] is None  # same file: no warning
+    copy = law.with_name("law_copy.txt")
+    copy.write_text(law.read_text(encoding="utf-8"), encoding="utf-8")
+    state = graph.invoke({"path": str(copy)}, {"configurable": {"thread_id": "dup3"}})
+    assert state["__interrupt__"][0].value["trung_so_hieu"] == "law.txt"
