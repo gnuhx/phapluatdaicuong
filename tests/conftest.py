@@ -36,6 +36,7 @@ class FakeRepo:
         self.taxonomy, self.pending, self.reviews = {}, [], []
         self.suggestions, self.score = {}, 0.9
         self.doc_rows = {}  # documents collection, for list_documents()
+        self.impact_rows, self.impact_runs = [], {}
 
     def manifest(self, source):
         return self.manifests.get(source)
@@ -92,6 +93,29 @@ class FakeRepo:
 
     def log_review(self, entry):
         self.reviews.append(entry)
+
+    # ---- impact matrix
+    def save_impacts(self, source, run, records):
+        self.impact_rows = [r for r in self.impact_rows if r["source"] != source]
+        self.impact_rows += [{**r, "source": source} for r in records]
+        self.impact_runs[source] = {"source": source, **run}
+
+    def impact_run(self, source):
+        return self.impact_runs.get(source)
+
+    def impacts(self, source):
+        return [r for r in self.impact_rows if r["source"] == source]
+
+    def impacts_for_chunks(self, ids):
+        return [r for r in self.impact_rows if r["chunk_id"] in set(ids)]
+
+    def list_chunks(self, source):
+        return sorted((c for c in self.chunks.values() if c.metadata.get("source") == source),
+                      key=lambda c: c.id)
+
+    def get_document(self, source):
+        row = self.doc_rows.get(source)
+        return {"source": source, **row} if row else None
 
 
 class FakeEmbedder:

@@ -66,6 +66,9 @@ def ui(monkeypatch):
     monkeypatch.setattr(common, "get_store", lambda: store)
     monkeypatch.setattr(common, "get_agent", agent)
     monkeypatch.setattr(common, "get_service", lambda: DocumentService(repo, FakeEmbedder()))
+    from src.tools.charts import ChartService
+
+    monkeypatch.setattr(common, "get_charts", lambda: ChartService(repo))
     st.cache_data.clear()
     return repo, store, model
 
@@ -208,3 +211,50 @@ def test_fusion_toggle_and_top_k_reach_the_agent(ui):
     at.chat_input[0].set_value("Câu?").run()
     assert not at.exception
     assert repo.built[-1] == ("single", True, 8)
+
+
+def seed_impacts(repo):
+    run = {"so_hieu": BLHS, "ten": "BỘ LUẬT HÌNH SỰ 2015", "sha256": "x",
+           "groups": ["Người dưới 18 tuổi", "Pháp nhân thương mại"], "columns": ["Chương V"],
+           "records": 1, "batches": 1, "downgraded": 0, "at": "2026-12-13T10:00:00"}
+    repo.save_impacts("blhs.pdf", run, [{
+        "chunk_id": K1, "vi_tri": "Chương V > Điều 12 > Khoản 1",
+        "doi_tuong": "Người dưới 18 tuổi", "hang_muc": "Chương V", "tac_dong": "ca_hai",
+        "nguon": "van_ban", "trich": "Người từ đủ 16 tuổi trở lên",
+        "giai_thich": "Tuổi bắt đầu chịu trách nhiệm hình sự"}])
+
+
+def test_answer_shows_impact_heatmap_and_keeps_it_in_history(ui):
+    repo, store, _ = ui
+    seed_impacts(repo)
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.chat_input[0].set_value("Bao nhiêu tuổi chịu TNHS?").run()
+    assert not at.exception
+    (conv,) = store.rows.values()
+    (m,) = conv["messages"][1]["charts"]["impacts"]
+    assert m["rows"] == ["Người dưới 18 tuổi"] and m["cells"][0][0]["hit"]
+    assert any(e.label.startswith("📊 Tác động theo nhóm") for e in at.expander)
+    assert len(at.get("plotly_chart")) == 1
+
+    cell = next(s for s in at.selectbox if s.label == "Xem căn cứ của một ô")
+    cell.select(cell.options[0]).run()
+    assert not at.exception
+    assert any("Người từ đủ 16 tuổi trở lên" in m.value for m in at.markdown)
+
+
+def test_documents_chart_tab_shows_heatmap_and_estimate(ui):
+    repo, _, _ = ui
+    repo.taxonomy["BỘ LUẬT"] = ["Người dưới 18 tuổi"]
+    repo.manifests["blhs.pdf"] = {"sha256": "x"}
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.switch_page("views/documents.py").run()
+    assert not at.exception
+    assert "📊 Biểu đồ" in [t.label for t in at.tabs]
+    assert any(b.label.startswith("🧮 Trích tác động") for b in at.button)  # not run yet
+    assert any("Ước tính: 2 lần gọi" in c.value for c in at.caption)  # Điều 12, Điều 20
+
+    seed_impacts(repo)
+    at.run()
+    assert not at.exception
+    assert len(at.get("plotly_chart")) == 1
+    assert any(b.label == "🔁 Trích lại tác động" for b in at.button)
