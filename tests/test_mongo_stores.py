@@ -26,7 +26,7 @@ class Recorder:
 
 def test_writer_keeps_d009_order_manifest_last():
     calls = []
-    MongoIngestWriter(Recorder(calls), Recorder(calls)).replace_document(
+    MongoIngestWriter(*[Recorder(calls)] * 4).replace_document(
         doc(), [[1.0], [2.0]], {"sha256": "sha", "indexed_at": "2026-12-13T00:00:00+00:00"})
     assert [name for name, _ in calls] == ["upsert", "delete_stale", "upsert_document",
                                            "save_manifest"]
@@ -52,3 +52,31 @@ def test_indexes_cover_impacts():
     MongoContext(db, 3).ensure_indexes()
     db.impacts.create_index.assert_any_call("chunk_id")
     db.impacts.create_index.assert_any_call("source")
+
+
+def test_conversations_delete_all_empties_the_collection():
+    db = MagicMock()
+    db.conversations.delete_many.return_value.deleted_count = 4
+    assert mongo_stores(MongoContext(db, 3)).conversations.delete_all() == 4
+    db.conversations.delete_many.assert_called_once_with({})
+
+
+def test_delete_document_order_chunks_first_manifest_last():
+    calls = []
+    MongoIngestWriter(*[Recorder(calls)] * 4).delete_document("a.txt")
+    assert calls == [("delete_source", ("a.txt",)), ("delete_impacts", ("a.txt",)),
+                     ("forget_source", ("a.txt",)), ("delete_document", ("a.txt",)),
+                     ("delete_manifest", ("a.txt",))]
+
+
+def test_delete_document_touches_every_collection_of_the_file():
+    db = MagicMock()
+    mongo_stores(MongoContext(db, 3)).ingest_writer.delete_document("a.txt")
+    db.chunks.delete_many.assert_called_once_with({"metadata.source": "a.txt"})
+    db.impacts.delete_many.assert_called_once_with({"source": "a.txt"})
+    db.impact_runs.delete_one.assert_called_once_with({"_id": "a.txt"})
+    db.group_pending.update_many.assert_called_once_with(
+        {"sources": "a.txt"}, {"$pull": {"sources": "a.txt"}})
+    db.documents.delete_one.assert_called_once_with({"_id": "a.txt"})
+    db.manifest.delete_one.assert_called_once_with({"_id": "a.txt"})
+    assert not db.group_taxonomy.method_calls  # approved groups stay

@@ -28,5 +28,9 @@ class MongoImpactStore:
     def impacts(self, source: str) -> list[dict[str, Any]]:
         return list(self.rows.find({"source": source}, {"_id": 0}))
 
+    def delete_impacts(self, source: str) -> None:
+        self.rows.delete_many({"source": source})
+        self.runs.delete_one({"_id": source})
+
     def impacts_for_chunks(self, ids: list[str]) -> list[dict[str, Any]]:
         return list(self.rows.find({"chunk_id": {"$in": list(ids)}}, {"_id": 0}))

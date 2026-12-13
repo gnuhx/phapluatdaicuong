@@ -82,6 +82,15 @@ def _bullets(items: list[str]) -> str:
     return "\n".join(f"- {x}" for x in items)
 
 
+def warnings(items: list[str]) -> None:
+    """One warning stays a warning; several fold into one closed box (not half the screen)."""
+    if len(items) == 1:
+        st.warning(items[0], icon="⚠️")
+    elif items:
+        with st.expander(f"⚠️ {len(items)} cảnh báo khi kiểm tra trích dẫn"):
+            st.markdown(_bullets(items))
+
+
 def answer(ans: dict[str, Any] | None, key: str) -> None:
     """Three blocks (empty ones hidden) + citations + disclaimer + follow-up buttons."""
     if not ans:
@@ -111,14 +120,17 @@ def answer(ans: dict[str, Any] | None, key: str) -> None:
         full = chunks_by_id(tuple(c["id"] for c in citations))
         for c in citations:
             with st.expander(f"[{index[c['id']]}] {cite_label(c)}"):
-                chunk = full.get(c["id"])
+                chunk = (full or {}).get(c["id"])
                 st.caption(c.get("ten") or "")
+                if chunk is None and full is not None:
+                    st.caption("🗑 Tài liệu chứa đoạn này đã bị xoá khỏi kho; dưới đây là trích "
+                               "đoạn lưu lúc trả lời.")
                 st.markdown(strip_breadcrumb(chunk["text"]) if chunk else c.get("trich", ""))
                 for note in (chunk or {}).get("metadata", {}).get("sua_doi") or []:
                     st.caption(f"✏️ Sửa đổi: {note}")
-    for w in ans.get("canh_bao") or []:
-        st.warning(w, icon="⚠️")
-    st.caption(f"_{ans.get('mien_tru', '')}_")
+    warnings(ans.get("canh_bao") or [])
+    if ans.get("mien_tru"):
+        st.caption(f"_{ans['mien_tru']}_")
 
     follow = (ans.get("cau_hoi_goi_y") or [])[:3]
     if follow:

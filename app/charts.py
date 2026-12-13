@@ -112,7 +112,7 @@ def cell_detail(m: dict[str, Any], i: int, j: int) -> None:
         if item["nguon"] == "van_ban":
             with st.expander(f"📘 {mark} {item['vi_tri']} · {item['giai_thich']}"):
                 st.markdown(f"> {item['trich']}")
-                chunk = chunks_by_id((item["chunk_id"],)).get(item["chunk_id"])
+                chunk = (chunks_by_id((item["chunk_id"],)) or {}).get(item["chunk_id"])
                 if chunk:
                     st.markdown(strip_breadcrumb(chunk["text"]))
         else:

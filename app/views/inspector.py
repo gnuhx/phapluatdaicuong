@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from app.common import documents, get_stores
+from app.common import documents, get_stores, page_header
 from src.domain.text import fold
 
 
@@ -14,13 +14,13 @@ def rows(source: str) -> list[dict]:
             for c in get_stores().chunk_store.list_chunks(source)]
 
 
-st.title("🔍 Chunk inspector")
-st.caption("Xem hệ thống đã cắt tài liệu thành những chunk nào. Bấm một dòng để xem nguyên văn "
-           "và metadata.")
+page_header("🔍", "Chunk inspector", "Xem hệ thống đã cắt tài liệu thành những chunk nào. "
+            "Bấm một dòng để xem nguyên văn và metadata.")
 
 docs = documents()
 if get_stores() is None or not docs:
-    st.info("Chưa có văn bản nào trong kho (hoặc chưa kết nối MongoDB).")
+    st.info("Chưa có văn bản nào để xem (hoặc chưa kết nối MongoDB). Bước tiếp theo: nạp "
+            "tài liệu ở **📂 Tài liệu → ⬆️ Nạp tài liệu**.", icon="📭")
     st.stop()
 
 names = {d["source"]: f"{d.get('so_hieu') or d['source']} · {d.get('ten') or ''}" for d in docs}

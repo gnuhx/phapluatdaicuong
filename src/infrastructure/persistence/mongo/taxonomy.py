@@ -42,5 +42,10 @@ class MongoTaxonomyRepository:
         self.log_review({"step": "pending_group", "loai_van_ban": loai_van_ban,
                          "group": group, "approved": approve})
 
+    def forget_source(self, source: str) -> None:
+        """A deleted file no longer backs any waiting group; approved groups stay as they are."""
+        self.pending.update_many({"sources": source}, {"$pull": {"sources": source}})
+        self.pending.delete_many({"sources": {"$size": 0}})
+
     def log_review(self, entry: dict[str, Any]) -> None:
         self.reviews.insert_one({**entry, "at": datetime.now(UTC).isoformat()})

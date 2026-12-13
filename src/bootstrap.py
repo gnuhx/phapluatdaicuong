@@ -40,7 +40,7 @@ __all__ = [
     "READ_TOOLS", "ROOT", "Settings", "agent_tools", "build_agent", "chart_service",
     "chat_counter", "connect_stores", "document_service", "file_reader", "get_llm",
     "get_settings", "ingest", "ingest_deps", "local_service", "make_deps", "make_ocr",
-    "make_tools", "mongo_stores", "prepare", "run_tool", "splitter", "usage",
+    "make_tools", "mongo_stores", "prepare", "run_tool", "source_files", "splitter", "usage",
 ]
 
 log = logging.getLogger(__name__)
@@ -59,9 +59,10 @@ def mongo_stores(ctx: MongoContext) -> Stores:
     from src.infrastructure.persistence.mongo.taxonomy import MongoTaxonomyRepository
 
     chunks, catalog = MongoChunkStore(ctx), MongoDocumentCatalog(ctx)
-    return Stores(chunk_store=chunks, catalog=catalog, taxonomy_repo=MongoTaxonomyRepository(ctx),
-                  impact_store=MongoImpactStore(ctx),
-                  ingest_writer=MongoIngestWriter(chunks, catalog),
+    impacts, taxonomy = MongoImpactStore(ctx), MongoTaxonomyRepository(ctx)
+    return Stores(chunk_store=chunks, catalog=catalog, taxonomy_repo=taxonomy,
+                  impact_store=impacts,
+                  ingest_writer=MongoIngestWriter(chunks, catalog, impacts, taxonomy),
                   conversations=MongoConversationStore(ctx))
 
 
@@ -109,6 +110,13 @@ def splitter(settings: Settings) -> FallbackChunker:
     from src.infrastructure.documents.fallback_chunker import FallbackChunker
 
     return FallbackChunker(settings.chunk_size, settings.chunk_overlap)
+
+
+def source_files(settings: Settings):
+    """data/raw + OCR cache + the S3 tombstone list (see source_files.py)."""
+    from src.infrastructure.documents.source_files import LocalSourceFiles
+
+    return LocalSourceFiles(settings.data_dir, make_ocr(settings))
 
 
 def prepare(path: Path, settings: Settings, ocr: bool = True,

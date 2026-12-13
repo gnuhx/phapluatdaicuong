@@ -124,3 +124,79 @@ def test_deploy_refuses_unknown_or_malformed_sha(host):
     deploy, *_ = host
     assert deploy("deadbeef") == (1, "good")
     assert deploy("x;id")[0] == 2
+
+
+# ---- s3-sync.sh: deleted documents must not come back from S3 (D-030) ------------------
+
+FAKE_AWS = r'''
+# Fake AWS CLI over a local folder: s3://bucket/raw/<name> -> $FAKE_S3/<name>
+[ -n "${AWS_FAIL:-}" ] && exit 1
+echo "$*" >> "$FAKE_S3.log"
+args=(); for a in "$@"; do
+  if [ -n "${skip:-}" ]; then skip=; continue; fi
+  case "$a" in --region|--exclude) skip=1;; --*) ;; *) args+=("$a");; esac
+done
+to_dir() { case "$1" in s3://*) echo "$FAKE_S3/${1#s3://*/raw}";; *) echo "$1";; esac; }
+case "${args[1]}" in
+  rm) rm -f "$(to_dir "${args[2]}")" ;;
+  sync) src=$(to_dir "${args[2]}"); dst=$(to_dir "${args[3]}"); mkdir -p "$dst"
+        for f in "$src"/*; do if [ -f "$f" ]; then cp "$f" "$dst/"; fi; done ;;
+esac
+'''
+
+
+@pytest.fixture
+def s3(tmp_path):
+    from src.infrastructure.documents.ocr import OcrEngine
+    from src.infrastructure.documents.source_files import LocalSourceFiles
+
+    bin_dir, bucket, app = tmp_path / "bin", tmp_path / "bucket", tmp_path / "app"
+    bin_dir.mkdir()
+    _exe(bin_dir / "aws", FAKE_AWS)
+    (app / "data" / "raw").mkdir(parents=True)
+    bucket.mkdir()
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "S3_BUCKET": "b",
+           "APP_DIR": str(app), "FAKE_S3": str(bucket)}
+
+    def run(cmd, **extra):
+        return subprocess.run(["bash", str(AWS / "s3-sync.sh"), cmd], env={**env, **extra},
+                              capture_output=True, text=True)
+
+    files = LocalSourceFiles(app / "data" / "raw", OcrEngine(tmp_path, tmp_path / "ocr"))
+    return run, app / "data" / "raw", bucket, files
+
+
+def test_deleted_file_is_removed_from_s3_and_not_pulled_back(s3):
+    run, raw, bucket, files = s3
+    for name in ("a.txt", "b.txt"):
+        (raw / name).write_text(name)
+    assert run("push").returncode == 0
+    assert sorted(p.name for p in bucket.iterdir()) == ["a.txt", "b.txt"]
+
+    files.delete("a.txt")  # what the app does
+    assert run("push").returncode == 0
+    assert sorted(p.name for p in bucket.iterdir()) == ["b.txt"]
+    assert not (raw / ".deleted").exists()  # handled, and never uploaded
+
+    for f in raw.iterdir():  # a brand-new instance
+        f.unlink()
+    assert run("pull").returncode == 0
+    assert sorted(p.name for p in raw.iterdir()) == ["b.txt"]
+
+
+def test_pull_at_boot_applies_deletes_not_yet_pushed(s3):
+    run, raw, bucket, files = s3
+    (bucket / "a.txt").write_text("a")
+    files.delete("a.txt")  # deleted, then the machine restarted before the 5-minute push
+    assert run("pull").returncode == 0
+    assert not (raw / "a.txt").exists() and not (bucket / "a.txt").exists()
+
+
+def test_failed_s3_delete_is_retried_next_time(s3):
+    run, raw, bucket, files = s3
+    (bucket / "a.txt").write_text("a")
+    files.delete("a.txt")
+    assert run("push", AWS_FAIL="1").returncode != 0
+    assert (bucket / "a.txt").exists() and (raw / ".deleted.work").exists()
+    assert run("push").returncode == 0
+    assert not (bucket / "a.txt").exists() and not (raw / ".deleted.work").exists()

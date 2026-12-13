@@ -50,10 +50,17 @@ class OcrEngine:
             return False
         return (self.tessdata / f"{self.language}.traineddata").exists()
 
+    def _cache_file(self, img: np.ndarray) -> Path:
+        key = hashlib.sha256(img.tobytes() + f"{CACHE_VERSION}{self.language}".encode()).hexdigest()
+        return self.cache_dir / f"{key[:32]}.json"
+
+    def cache_path(self, page: pymupdf.Page) -> Path:
+        """Where the OCR result of this page is (or would be) cached: keyed by the image."""
+        return self._cache_file(page_image(page))
+
     def read(self, page: pymupdf.Page) -> tuple[list[TextLine], list[list[Cell]]]:
         img = page_image(page)
-        key = hashlib.sha256(img.tobytes() + f"{CACHE_VERSION}{self.language}".encode()).hexdigest()
-        cache = self.cache_dir / f"{key[:32]}.json"
+        cache = self._cache_file(img)
         if cache.exists():
             data = json.loads(cache.read_text(encoding="utf-8"))
             return ([TextLine(**x) for x in data["lines"]],

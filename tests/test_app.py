@@ -107,9 +107,60 @@ def test_delete_and_new_chat(ui):
     _, store, _ = ui
     at = AppTest.from_file(APP, default_timeout=30).run()
     at.chat_input[0].set_value("Câu 1?").run()
+    (thread,) = store.rows
+    common = importlib.import_module("app.common")
+    assert list(common.get_checkpointer().list({"configurable": {"thread_id": thread}}))
     next(b for b in at.sidebar.button if b.label.startswith("🗑")).click().run()
+    assert store.rows  # nothing is deleted before the confirmation
+    assert "«Câu 1?»" in texts(at)
+    at.button(key="confirm_delete").click().run()
     assert not store.rows and not at.exception
     assert "Bao nhiêu tuổi chịu TNHS?" in [b.label for b in at.button]  # welcome again
+    for key in (thread, f"{thread}:multi"):  # the agent forgot it too (both modes, D-023)
+        assert not list(common.get_checkpointer().list({"configurable": {"thread_id": key}}))
+
+
+def test_delete_one_chat_from_history_without_opening_it(ui):
+    _, store, _ = ui
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.chat_input[0].set_value("Câu 1?").run()
+    at.sidebar.button[0].click().run()  # ➕ new chat: the first one is no longer open
+    at.chat_input[0].set_value("Câu 2?").run()
+    first = next(t for t, r in store.rows.items() if r["title"] == "Câu 1?")
+    at.sidebar.button(key=f"del|{first}").click().run()
+    at.button(key="confirm_delete").click().run()
+    assert [r["title"] for r in store.rows.values()] == ["Câu 2?"] and not at.exception
+    assert "Câu 2?" in texts(at)  # the open chat stays on screen
+
+
+def test_cancel_in_confirmation_keeps_everything(ui):
+    _, store, _ = ui
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.chat_input[0].set_value("Câu 1?").run()
+    (thread,) = store.rows
+    at.sidebar.button(key=f"del|{thread}").click().run()
+    at.button(key="cancel_delete").click().run()
+    assert list(store.rows) == [thread] and not at.exception
+    assert not [b for b in at.button if b.key == "confirm_delete"]  # dialog closed
+
+
+def test_delete_all_needs_the_admin_token(ui, monkeypatch):
+    _, store, _ = ui
+    common = importlib.import_module("app.common")
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.chat_input[0].set_value("Câu 1?").run()
+    keys = [b.key for b in at.sidebar.button]
+    assert "del_all" not in keys and not at.sidebar.text_input  # no ADMIN_TOKEN: no admin UI
+
+    monkeypatch.setattr(common, "settings", Settings(_env_file=None, admin_token="s3cret"))
+    at.run()
+    at.sidebar.text_input(key="admin_input").set_value("sai").run()
+    assert "del_all" not in [b.key for b in at.sidebar.button]
+    at.sidebar.text_input(key="admin_input").set_value("s3cret").run()
+    at.sidebar.button(key="del_all").click().run()
+    assert "toàn bộ 1 cuộc chat" in texts(at) and store.rows
+    at.button(key="confirm_delete").click().run()
+    assert not store.rows and not at.exception
 
 
 def test_documents_page_toc_and_suggestion_prefills_chat(ui):
@@ -248,3 +299,82 @@ def test_documents_chart_tab_shows_heatmap_and_estimate(ui):
     assert not at.exception
     assert len(at.get("plotly_chart")) == 1
     assert any(b.label == "🔁 Trích lại tác động" for b in at.button)
+
+
+def test_only_admin_can_delete_a_document_after_typing_its_name(ui, monkeypatch):
+    repo, _, _ = ui
+    common = importlib.import_module("app.common")
+    deleted = []
+
+    class Files:
+        def delete(self, source):
+            deleted.append(source)
+            return []
+
+    monkeypatch.setattr(common, "get_source_files", lambda: Files())
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.switch_page("views/documents.py").run()
+    assert "delete_doc" not in [b.key for b in at.button]  # no ADMIN_TOKEN: no button
+
+    monkeypatch.setattr(common, "settings", Settings(_env_file=None, admin_token="s3cret"))
+    at.run()
+    at.sidebar.text_input(key="admin_input").set_value("s3cret").run()
+    at.button(key="delete_doc").click().run()
+    assert at.button(key="confirm_delete_doc").disabled  # name not typed yet
+    at.button(key="cancel_delete_doc").click().run()
+    assert "blhs.pdf" in repo.doc_rows and not deleted
+
+    at.button(key="delete_doc").click().run()
+    at.text_input(key="delete_doc_typed").set_value("blhs.pdf").run()
+    at.button(key="confirm_delete_doc").click().run()
+    assert not at.exception
+    assert deleted == ["blhs.pdf"] and "blhs.pdf" not in repo.doc_rows and not repo.chunks
+    assert any("Đã xoá blhs.pdf" in s.value for s in at.success)
+
+
+def test_old_answer_citing_a_deleted_document_says_so(ui):
+    repo, store, _ = ui
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.chat_input[0].set_value("Bao nhiêu tuổi chịu TNHS?").run()
+    repo.ingest_writer.delete_document("blhs.pdf")
+    common = importlib.import_module("app.common")
+    common.chunks_by_id.clear()
+    at.run()
+    assert not at.exception
+    assert any("đã bị xoá khỏi kho" in c.value for c in at.caption)
+
+
+def test_headers_empty_states_and_document_table(ui):
+    repo, _, _ = ui
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    assert at.title[0].value == "⚖️ Trợ lý văn bản pháp luật"
+    assert not {"Hôm nay", "Hôm qua", "Cũ hơn"} & {c.value for c in at.sidebar.caption}
+    at.switch_page("views/documents.py").run()
+    assert at.title[0].value == "📂 Tài liệu" and not at.exception
+    (table,) = at.dataframe
+    assert list(table.value.columns) == ["Trạng thái", "Loại", "Số hiệu", "Tên", "Số chunk",
+                                         "Ngày nạp"]
+    at.switch_page("views/inspector.py").run()
+    assert at.title[0].value == "🔍 Chunk inspector"
+
+    repo.doc_rows.clear()  # empty store: every page says what to do next
+    st.cache_data.clear()
+    at.switch_page("views/chat.py").run()
+    assert any("Bước tiếp theo" in i.value for i in at.info)
+    at.switch_page("views/documents.py").run()
+    assert any("Bước tiếp theo" in i.value for i in at.info)
+
+
+def test_history_grouped_by_day_and_many_warnings_folded(ui):
+    _, store, _ = ui
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.chat_input[0].set_value("Câu 1?").run()
+    assert {"Hôm nay", "Hôm qua", "Cũ hơn"} & {c.value for c in at.sidebar.caption}  # fake clock
+
+    def page():
+        from app import render
+
+        render.warnings(["một", "hai", "ba"])
+
+    folded = AppTest.from_function(page).run()
+    assert not folded.warning and folded.expander[0].label.startswith("⚠️ 3 cảnh báo")

@@ -85,6 +85,10 @@ class IngestWriter(Protocol):
         self, doc: PreparedDocument, vectors: list[list[float]], manifest: dict[str, Any]
     ) -> None: ...
 
+    def delete_document(self, source: str) -> None:
+        """Remove one file everywhere, manifest last; safe to call again (D-030)."""
+        ...
+
 
 class ConversationStore(Protocol):
     """Chat history (collection `conversations`): one record per thread."""
@@ -99,6 +103,10 @@ class ConversationStore(Protocol):
 
     def delete(self, thread_id: str) -> None: ...
 
+    def delete_all(self) -> int:
+        """Remove every conversation; returns how many were removed."""
+        ...
+
 
 class DocumentLookup(Protocol):
     """The four lookups behind every agent tool (DocumentService). Errors: DocumentError."""
@@ -112,6 +120,14 @@ class DocumentLookup(Protocol):
     def get_section(self, so_hieu: str, path: str) -> dict[str, Any]: ...
 
     def get_related(self, so_hieu: str, path: str) -> dict[str, Any]: ...
+
+
+class SourceFiles(Protocol):
+    """Original uploaded files and what was derived from them on disk (OCR cache, S3 copy)."""
+
+    def delete(self, source: str) -> list[str]:
+        """Remove one file everywhere it is kept; returns what was removed. Idempotent."""
+        ...
 
 
 class IngestConfig(Protocol):

@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     openai_base_url: str | None = None  # set this if the school provides its own gateway
     mongodb_uri: SecretStr | None = None
     mongodb_db: str = "phapluat"
+    # Admin actions (delete all chats, delete documents). Unset: the buttons are hidden.
+    admin_token: SecretStr | None = None
 
     chat_model: str = "gpt-5.4-mini"
     embed_model: str = "text-embedding-3-small"

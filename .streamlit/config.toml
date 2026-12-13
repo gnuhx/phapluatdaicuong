@@ -9,6 +9,9 @@ gatherUsageStats = false
 [theme]
 # Light and dark palettes: Streamlit follows the OS setting, users can switch in ⋮ > Settings.
 font = "sans serif"
+baseRadius = "0.5rem"          # one corner radius for buttons, inputs, boxes
+headingFontWeights = 650
+headingFontSizes = ["2rem", "1.5rem", "1.25rem"]  # smaller h1: one line on a 13" laptop and phone
 
 [theme.light]
 primaryColor = "#1F4E79"
