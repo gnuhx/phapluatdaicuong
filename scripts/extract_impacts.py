@@ -15,11 +15,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.bootstrap import connect_stores  # noqa: E402
-from src.config.settings import get_settings  # noqa: E402
-from src.ingestion.impacts import run_for_document  # noqa: E402
-from src.llm.factory import MissingConfig, get_llm  # noqa: E402
-from src.llm.tokens import chat_counter  # noqa: E402
+from src.application.ingestion.impacts import run_for_document  # noqa: E402
+from src.bootstrap import (  # noqa: E402
+    chat_counter,
+    connect_stores,  # noqa: E402
+    get_llm,
+    get_settings,
+    usage,
+)
+from src.domain.errors import MissingConfig  # noqa: E402
 
 
 def main() -> int:
@@ -62,8 +66,6 @@ def main() -> int:
             if r["unknown_groups"]:
                 print(f"  ! nhóm lạ vào hàng chờ duyệt: {', '.join(r['unknown_groups'])}")
     if llm is not None:
-        from src.llm.usage import usage
-
         print(f"Chat {settings.chat_model}: {usage.requests} lần gọi | "
               f"{usage.input_tokens} token vào | {usage.output_tokens} token ra")
     return code

@@ -1,5 +1,5 @@
-from src.core.models import Line, PageContent
-from src.ingestion import cleaner
+from src.domain.legal import cleaner
+from src.domain.models import Line, PageContent
 
 
 def lines(*texts):

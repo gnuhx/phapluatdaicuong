@@ -1,20 +1,63 @@
-"""Composition root (≈ Program.cs): the only module in src/ that creates concrete adapters."""
+"""Composition root (≈ Program.cs): the only module in src/ that creates concrete adapters.
+
+app/, scripts/ and mcp_server/ get every adapter from here, never from src/infrastructure:
+- MongoDB stores (`connect_stores`), file reader + OCR, fallback chunker;
+- ingestion use cases with their adapters filled in (`prepare`, `ingest`, `make_deps`);
+- the answering agent: tools from MCP or local DocumentService, Fusion RAG on or off,
+  single agent (ReAct) or multi-agent (Researcher -> Writer).
+
+Heavy adapters (LangGraph, OpenAI, pymupdf, OpenCV) are imported inside the functions so
+`scripts/x.py --help` and the Streamlit pages start fast.
+"""
 
 from __future__ import annotations
 
-from src.config.settings import Settings
-from src.core.interfaces import Stores
-from src.infrastructure.persistence.mongo.catalog import MongoDocumentCatalog
-from src.infrastructure.persistence.mongo.chunk_store import MongoChunkStore
-from src.infrastructure.persistence.mongo.context import MongoContext
-from src.infrastructure.persistence.mongo.conversations import MongoConversationStore
-from src.infrastructure.persistence.mongo.impact_store import MongoImpactStore
-from src.infrastructure.persistence.mongo.ingest_writer import MongoIngestWriter
-from src.infrastructure.persistence.mongo.taxonomy import MongoTaxonomyRepository
+import logging
+from collections.abc import Callable
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
+from src.domain.models import DocumentMeta, IngestResult, PreparedDocument
+from src.domain.ports import Embedder, Stores
+from src.infrastructure.llm.tokens import chat_counter
+from src.infrastructure.llm.usage import usage
+from src.infrastructure.settings import ROOT, Settings, get_settings
+
+if TYPE_CHECKING:
+    from langchain_core.language_models import BaseChatModel
+    from langchain_core.tools import BaseTool
+    from langgraph.checkpoint.base import BaseCheckpointSaver
+
+    from src.application.documents.charts import ChartService
+    from src.application.documents.document_service import DocumentService
+    from src.application.ingestion.review_graph import IngestDeps
+    from src.infrastructure.documents.fallback_chunker import FallbackChunker
+    from src.infrastructure.documents.ocr import OcrEngine
+    from src.infrastructure.documents.reader import FileReader
+    from src.infrastructure.persistence.mongo.context import MongoContext
+
+__all__ = [
+    "READ_TOOLS", "ROOT", "Settings", "agent_tools", "build_agent", "chart_service",
+    "chat_counter", "connect_stores", "document_service", "file_reader", "get_llm",
+    "get_settings", "ingest", "ingest_deps", "local_service", "make_deps", "make_ocr",
+    "make_tools", "mongo_stores", "prepare", "run_tool", "splitter", "usage",
+]
+
+log = logging.getLogger(__name__)
+READ_TOOLS = {"list_documents", "search_documents", "get_section", "get_related"}
+
+
+# ---- MongoDB --------------------------------------------------------------------------
 
 def mongo_stores(ctx: MongoContext) -> Stores:
     """Every store on one shared connection."""
+    from src.infrastructure.persistence.mongo.catalog import MongoDocumentCatalog
+    from src.infrastructure.persistence.mongo.chunk_store import MongoChunkStore
+    from src.infrastructure.persistence.mongo.conversations import MongoConversationStore
+    from src.infrastructure.persistence.mongo.impact_store import MongoImpactStore
+    from src.infrastructure.persistence.mongo.ingest_writer import MongoIngestWriter
+    from src.infrastructure.persistence.mongo.taxonomy import MongoTaxonomyRepository
+
     chunks, catalog = MongoChunkStore(ctx), MongoDocumentCatalog(ctx)
     return Stores(chunk_store=chunks, catalog=catalog, taxonomy_repo=MongoTaxonomyRepository(ctx),
                   impact_store=MongoImpactStore(ctx),
@@ -24,7 +67,151 @@ def mongo_stores(ctx: MongoContext) -> Stores:
 
 def connect_stores(settings: Settings, ensure_indexes: bool = False) -> Stores:
     """Raises MissingConfig without MONGODB_URI."""
+    from src.infrastructure.persistence.mongo.context import MongoContext
+
     ctx = MongoContext.connect(settings)
     if ensure_indexes:
         ctx.ensure_indexes()
     return mongo_stores(ctx)
+
+
+# ---- LLM ------------------------------------------------------------------------------
+
+def get_llm(settings: Settings | None = None) -> BaseChatModel:
+    """Chat model from .env. Raises MissingConfig without OPENAI_API_KEY."""
+    from src.infrastructure.llm.factory import get_llm as factory_llm
+
+    return factory_llm(settings)
+
+
+def embedder(settings: Settings) -> Embedder:
+    from src.infrastructure.llm.embedder import BatchEmbedder
+    from src.infrastructure.llm.factory import get_embeddings
+
+    return BatchEmbedder(get_embeddings(settings), settings.embed_batch_size)
+
+
+# ---- ingestion ------------------------------------------------------------------------
+
+def make_ocr(settings: Settings) -> OcrEngine:
+    from src.infrastructure.documents.ocr import OcrEngine
+
+    return OcrEngine(settings.tessdata_dir, settings.cache_dir / "ocr")
+
+
+def file_reader(settings: Settings) -> FileReader:
+    from src.infrastructure.documents.reader import FileReader
+
+    return FileReader(settings.tessdata_dir, settings.cache_dir)
+
+
+def splitter(settings: Settings) -> FallbackChunker:
+    from src.infrastructure.documents.fallback_chunker import FallbackChunker
+
+    return FallbackChunker(settings.chunk_size, settings.chunk_overlap)
+
+
+def prepare(path: Path, settings: Settings, ocr: bool = True,
+            meta: DocumentMeta | None = None, id_prefix: str | None = None,
+            skip_pages: list[int] | None = None) -> PreparedDocument:
+    """File -> chunks, free of charge (application.ingestion.pipeline.prepare)."""
+    from src.application.ingestion import pipeline
+
+    return pipeline.prepare(path, settings, file_reader(settings), splitter(settings), ocr=ocr,
+                            meta=meta, id_prefix=id_prefix, skip_pages=skip_pages)
+
+
+def ingest(path: Path, stores: Stores, embedder: Embedder, settings: Settings,
+           force: bool = False, doc: PreparedDocument | None = None,
+           after: Callable[[PreparedDocument], None] | None = None) -> IngestResult:
+    """prepare + embed + store (application.ingestion.pipeline.ingest)."""
+    from src.application.ingestion import pipeline
+
+    return pipeline.ingest(path, stores, embedder, settings, file_reader(settings),
+                           splitter(settings), force=force, doc=doc, after=after)
+
+
+def ingest_deps(settings: Settings, stores: Stores | None = None,
+                embedder: Embedder | None = None, llm: Any = None) -> IngestDeps:
+    """Review-graph dependencies with the real reader and chunker; stores None = preview."""
+    from src.application.ingestion.review_graph import IngestDeps
+
+    return IngestDeps(settings, file_reader(settings), splitter(settings), stores, embedder, llm)
+
+
+def make_deps(settings: Settings, preview: bool = False) -> IngestDeps:
+    """Preview needs no credentials: the graph stops after chunking."""
+    if preview:
+        return ingest_deps(settings)
+    return ingest_deps(settings, connect_stores(settings, ensure_indexes=True),
+                       embedder(settings), get_llm(settings))
+
+
+# ---- documents and charts ---------------------------------------------------------------
+
+def document_service(settings: Settings, stores: Stores, k: int | None = None,
+                     fusion: bool = False) -> DocumentService:
+    from src.application.documents.document_service import DocumentService
+    from src.application.documents.fusion import FusionRetriever
+    from src.application.documents.query_rewriter import make_rewriter
+
+    emb = embedder(settings)
+    retriever = None
+    if fusion:
+        rewriter = make_rewriter(get_llm(settings), settings.fusion_variants)
+        retriever = FusionRetriever(stores.chunk_store, emb, rewriter)
+    return DocumentService(stores.chunk_store, stores.catalog, emb, k or settings.top_k,
+                           fusion=retriever)
+
+
+def local_service(settings: Settings, stores: Stores | None = None,
+                  k: int | None = None, fusion: bool = False) -> DocumentService:
+    return document_service(settings, stores or connect_stores(settings), k, fusion)
+
+
+def chart_service(stores: Stores) -> ChartService:
+    from src.application.documents.charts import ChartService
+
+    return ChartService(stores.impact_store, stores.chunk_store)
+
+
+# ---- agent ------------------------------------------------------------------------------
+
+def make_tools(service: Any) -> list[BaseTool]:
+    """The four read tools over a DocumentLookup (LangChain adapter)."""
+    from src.infrastructure.tools.langchain_tools import make_tools as lc_tools
+
+    return lc_tools(service)
+
+
+def run_tool(fn: Callable[[], Any]) -> str:
+    """JSON result, or {"loi": ...} on failure: what every tool returns."""
+    from src.infrastructure.tools.langchain_tools import run_tool as lc_run
+
+    return lc_run(fn)
+
+
+def agent_tools(settings: Settings, stores: Stores | None = None,
+                k: int | None = None, fusion: bool = False) -> list[BaseTool]:
+    if settings.mcp_url:
+        from src.infrastructure.tools.mcp_client import load_tools
+
+        found = load_tools(settings.mcp_url)
+        log.info("MCP tools discovered at %s: %s", settings.mcp_url, [t.name for t in found])
+        # The answering agent stays read-only: a sentence planted in a document must never
+        # be able to make it write to the store (ingest_file is for people, not the agent).
+        return [t for t in found if t.name in READ_TOOLS]
+    return make_tools(local_service(settings, stores, k, fusion))
+
+
+def build_agent(settings: Settings, mode: str = "single", fusion: bool = False,
+                k: int | None = None, stores: Stores | None = None,
+                checkpointer: BaseCheckpointSaver | None = None):
+    """Raises MissingConfig if .env is incomplete."""
+    from src.application.research.multi_agent import build_multi_agent
+    from src.application.research.single_agent import build_researcher
+
+    stores = stores or connect_stores(settings)  # verify reads chunks directly
+    tools = agent_tools(settings, stores, k, fusion)
+    build = build_multi_agent if mode == "multi" else build_researcher
+    return build(get_llm(settings), tools, stores.chunk_store, checkpointer)

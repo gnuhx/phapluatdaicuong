@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.core.models import PreparedDocument
+from src.domain.models import PreparedDocument
 from src.infrastructure.persistence.mongo.context import MongoContext
 
 

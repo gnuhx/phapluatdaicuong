@@ -6,24 +6,24 @@ import pytest
 from langgraph.types import Command
 from tenacity import wait_none
 
-from src.bootstrap import mongo_stores
-from src.config.settings import Settings
-from src.core.models import Chunk, DocumentMeta, PreparedDocument
-from src.infrastructure.persistence.mongo.context import MongoContext
-from src.ingestion import review_graph
-from src.ingestion.embedder import BatchEmbedder
-from src.ingestion.groups import GroupList, unique
-from src.ingestion.loaders import UnsupportedFile, load
-from src.ingestion.pipeline import ingest, prepare
-from src.ingestion.review_graph import IngestDeps, build_ingest_graph
-from src.ingestion.suggestions import (
+from src.application.ingestion.groups import GroupList, unique
+from src.application.ingestion.review_graph import build_ingest_graph
+from src.application.ingestion.suggestions import (
     Suggestion,
     SuggestionList,
     suggest,
     wait_until_searchable,
 )
-from src.llm.factory import MissingConfig, get_llm
-from src.llm.usage import TokenUsage
+from src.bootstrap import ingest, ingest_deps, mongo_stores, prepare
+from src.domain.errors import MissingConfig
+from src.domain.models import Chunk, DocumentMeta, PreparedDocument
+from src.infrastructure.documents.loaders import UnsupportedFile, load
+from src.infrastructure.documents.reader import FileReader
+from src.infrastructure.llm.embedder import BatchEmbedder
+from src.infrastructure.llm.factory import get_llm
+from src.infrastructure.llm.usage import TokenUsage
+from src.infrastructure.persistence.mongo.context import MongoContext
+from src.infrastructure.settings import Settings
 
 LAW = "BỘ LUẬT THỬ\nLuật số 1/2026/QH15\n" + "\n".join(
     f"Điều {n}. Tên {n}\nNội dung điều {n}." for n in range(1, 6))
@@ -220,7 +220,7 @@ def test_wait_until_searchable_gives_up(repo):
 def make_graph(repo, embedder, settings):
     llm = llm_returning(SuggestionList=QUESTIONS,
                         GroupList=GroupList(groups=["Người lao động", "người lao động", "Cư dân"]))
-    return build_ingest_graph(IngestDeps(settings, repo, embedder, llm))
+    return build_ingest_graph(ingest_deps(settings, repo, embedder, llm))
 
 
 def test_auto_mode_asks_nothing(law, repo, embedder, settings):
@@ -254,14 +254,14 @@ def test_groups_are_approved_once_then_new_ones_wait(law, repo, embedder, settin
 
 
 def test_quality_checkpoint_can_cancel(law, repo, embedder, settings, monkeypatch):
-    real = review_graph.load
+    real = FileReader.load
 
-    def bad_load(path):
-        doc = real(path)
+    def bad_load(self, path, ocr=True):
+        doc = real(self, path, ocr)
         doc.pages[0].needs_ocr = True
         return doc
 
-    monkeypatch.setattr(review_graph, "load", bad_load)
+    monkeypatch.setattr(FileReader, "load", bad_load)
     graph, config = make_graph(repo, embedder, settings), {"configurable": {"thread_id": "4"}}
     graph.invoke({"path": str(law)}, config)
     state = graph.invoke(Command(resume={"ok": True}), config)
@@ -271,7 +271,7 @@ def test_quality_checkpoint_can_cancel(law, repo, embedder, settings, monkeypatc
 
 
 def test_preview_needs_no_credentials(law, settings):
-    graph = build_ingest_graph(IngestDeps(settings))
+    graph = build_ingest_graph(ingest_deps(settings))
     state = graph.invoke({"path": str(law), "auto": True}, {"configurable": {"thread_id": "5"}})
     assert state["status"] == "preview" and state["chunks"] == 5
 

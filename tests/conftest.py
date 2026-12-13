@@ -2,9 +2,9 @@ from pathlib import Path
 
 import pytest
 
-from src.config.settings import ROOT, Settings
-from src.core.models import SearchHit
-from src.ingestion.pipeline import make_ocr
+from src.bootstrap import make_ocr
+from src.domain.models import SearchHit
+from src.infrastructure.settings import ROOT, Settings
 
 RAW = ROOT / "data" / "raw"
 
@@ -30,7 +30,7 @@ class FakeEncoding:
 @pytest.fixture(autouse=True)
 def offline_tokens(monkeypatch):
     """tiktoken downloads its encodings on first use: never let a test touch the network."""
-    from src.llm import tokens
+    from src.infrastructure.llm import tokens
 
     monkeypatch.setattr(tokens, "_load", FakeEncoding)
 

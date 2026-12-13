@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
-from src.core.models import Chunk, PreparedDocument
+from src.domain.models import Chunk, PreparedDocument
 
 
 class ChunkWriter(Protocol):

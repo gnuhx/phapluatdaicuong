@@ -11,11 +11,11 @@ from typing import Any
 import streamlit as st
 from langgraph.checkpoint.memory import InMemorySaver
 
-from src.agents.presenter import ago
-from src.agents.session import TurnOptions
-from src.config.settings import get_settings
-from src.core.interfaces import ConversationStore, Stores
-from src.llm.factory import MissingConfig
+from src.application.research.presenter import ago
+from src.application.research.session import TurnOptions
+from src.bootstrap import get_settings
+from src.domain.errors import MissingConfig
+from src.domain.ports import ConversationStore, Stores
 
 settings = get_settings()
 CHAT_PAGE = "views/chat.py"  # st.switch_page target, relative to streamlit_app.py
@@ -50,7 +50,7 @@ def get_checkpointer() -> InMemorySaver:
 @st.cache_resource
 def get_agent(mode: str, fusion: bool, k: int):
     """One compiled graph per (mode, fusion, top-k); all share the checkpointer."""
-    from src.agents.wiring import build_agent
+    from src.bootstrap import build_agent
 
     return build_agent(settings, mode, fusion=fusion, k=k, stores=get_stores(),
                        checkpointer=get_checkpointer())
@@ -59,22 +59,18 @@ def get_agent(mode: str, fusion: bool, k: int):
 @st.cache_resource
 def get_service():
     """DocumentService for reading sections in the UI (get_section does not embed)."""
-    from src.ingestion.embedder import BatchEmbedder
-    from src.llm.factory import get_embeddings
-    from src.tools.document_service import DocumentService
+    from src.bootstrap import document_service
 
-    stores = get_stores()
-    return DocumentService(stores.chunk_store, stores.catalog,
-                           BatchEmbedder(get_embeddings(settings)), settings.top_k)
+    return document_service(settings, get_stores())
 
 
 @st.cache_resource
 def get_charts():
     """Chart data (impact matrix, land-use tables); None without MongoDB."""
-    from src.tools.charts import ChartService
+    from src.bootstrap import chart_service
 
     stores = get_stores()
-    return ChartService(stores.impact_store, stores.chunk_store) if stores else None
+    return chart_service(stores) if stores else None
 
 
 @st.cache_data(ttl=60, show_spinner=False)

@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from src.agents.presenter import (
+from src.application.research.presenter import (
     ago,
     cite_label,
     meta_line,

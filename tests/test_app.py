@@ -6,8 +6,8 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from src.config.settings import ROOT, Settings
-from src.tools.document_service import DocumentService
+from src.application.documents.document_service import DocumentService
+from src.infrastructure.settings import ROOT, Settings
 from tests.conftest import FakeConversationStore, FakeEmbedder, FakeStores, raw_file
 from tests.test_agent import BLHS, K1, ScriptedModel, ai, call, chunk, draft
 
@@ -16,7 +16,7 @@ APP = str(ROOT / "app" / "streamlit_app.py")
 
 @pytest.fixture
 def ui(monkeypatch):
-    monkeypatch.setattr("src.config.settings.get_settings", lambda: Settings(_env_file=None))
+    monkeypatch.setattr("src.bootstrap.get_settings", lambda: Settings(_env_file=None))
     common = importlib.import_module("app.common")
     repo = FakeStores()
     for c in [chunk(K1, ["Chương V", "Điều 12", "Khoản 1"], "1. Người từ đủ 16 tuổi trở lên"),
@@ -36,9 +36,9 @@ def ui(monkeypatch):
                 for _ in range(3)])
 
     def agent(mode, fusion, k):
-        from src.agents.multi_agent import build_multi_agent
-        from src.agents.single_agent import build_researcher
-        from src.tools.langchain_tools import make_tools
+        from src.application.research.multi_agent import build_multi_agent
+        from src.application.research.single_agent import build_researcher
+        from src.infrastructure.tools.langchain_tools import make_tools
 
         built.append((mode, fusion, k))
         tools = make_tools(DocumentService(repo.chunk_store, repo.catalog, FakeEmbedder(), k))
@@ -54,7 +54,7 @@ def ui(monkeypatch):
     monkeypatch.setattr(common, "get_agent", agent)
     monkeypatch.setattr(common, "get_service",
                         lambda: DocumentService(repo.chunk_store, repo.catalog, FakeEmbedder()))
-    from src.tools.charts import ChartService
+    from src.application.documents.charts import ChartService
 
     monkeypatch.setattr(common, "get_charts",
                         lambda: ChartService(repo.impact_store, repo.chunk_store))
@@ -174,7 +174,7 @@ def test_pending_groups_can_be_approved_or_rejected(ui):
 
 
 def test_multi_agent_mode_shows_three_boxes_and_handoff_json(ui):
-    from src.agents.contracts import Finding, ResearchNotes
+    from src.domain.contracts import Finding, ResearchNotes
 
     repo, store, model = ui
     model.drafts = [ResearchNotes(findings=[Finding(noi_dung="Từ đủ 16 tuổi", can_cu=[K1])],

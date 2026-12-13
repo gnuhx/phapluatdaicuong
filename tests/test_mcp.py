@@ -10,10 +10,10 @@ import pytest
 from langchain_core.tools import StructuredTool
 
 from mcp_server.server import build_server
-from src.agents.wiring import READ_TOOLS, agent_tools
-from src.config.settings import Settings
-from src.tools.document_service import DocumentService
-from src.tools.mcp_client import as_text, to_sync
+from src.application.documents.document_service import DocumentService
+from src.bootstrap import READ_TOOLS, agent_tools
+from src.infrastructure.settings import Settings
+from src.infrastructure.tools.mcp_client import as_text, to_sync
 from tests.conftest import FakeEmbedder, FakeStores
 from tests.test_document_service import BLHS, chunk
 

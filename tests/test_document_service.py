@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from src.core.models import Chunk
-from src.tools.document_service import DocumentError, DocumentService, parse_path
-from src.tools.langchain_tools import make_tools
+from src.application.documents.document_service import DocumentError, DocumentService, parse_path
+from src.domain.models import Chunk
+from src.infrastructure.tools.langchain_tools import make_tools
 from tests.conftest import FakeEmbedder, FakeStores
 
 BLHS, QD = "100/2015/QH13", "5400/QĐ-UBND"

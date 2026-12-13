@@ -5,11 +5,11 @@ import json
 
 import pytest
 
-from src.agents.events import _summarize
-from src.core.models import Chunk, SearchHit
-from src.retrieval.fusion import RRF_K, FusionRetriever, rrf, run_sync
-from src.tools.document_service import DocumentService
-from src.tools.query_rewriter import Variants, make_rewriter
+from src.application.documents.document_service import DocumentService
+from src.application.documents.fusion import RRF_K, FusionRetriever, rrf, run_sync
+from src.application.documents.query_rewriter import Variants, make_rewriter
+from src.application.research.events import _summarize
+from src.domain.models import Chunk, SearchHit
 from tests.conftest import FakeChunkStore, FakeStores
 from tests.test_document_service import BLHS, chunk
 

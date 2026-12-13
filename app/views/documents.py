@@ -19,14 +19,13 @@ from app.common import (
     prefill,
     settings,
 )
-from src.agents.presenter import suggestion_tiers, toc_groups
-from src.ingestion.impacts import run_for_document
-from src.ingestion.loaders import SUPPORTED
-from src.ingestion.pipeline import prepare
-from src.ingestion.review_graph import build_ingest_graph, make_deps
-from src.llm.factory import MissingConfig, get_llm
-from src.llm.tokens import chat_counter
-from src.tools.document_service import DocumentError, strip_breadcrumb
+from src.application.ingestion.impacts import run_for_document
+from src.application.ingestion.review_graph import build_ingest_graph
+from src.application.research.presenter import suggestion_tiers, toc_groups
+from src.bootstrap import chat_counter, get_llm, make_deps, prepare
+from src.domain.errors import DocumentError, MissingConfig
+from src.domain.models import SUPPORTED
+from src.domain.text import strip_breadcrumb
 
 TYPES = ["BỘ LUẬT", "LUẬT", "NGHỊ ĐỊNH", "THÔNG TƯ", "QUYẾT ĐỊNH", "KHÁC"]
 STATUS = {"indexed": "Đã nạp", "skipped": "File không đổi, bỏ qua", "preview": "Xem trước",

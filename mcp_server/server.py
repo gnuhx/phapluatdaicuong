@@ -16,17 +16,17 @@ from typing import Any
 from langchain_mcp_adapters.tools import to_fastmcp
 from mcp.server.fastmcp import FastMCP
 
-from src.config.settings import Settings, get_settings
-from src.ingestion.loaders import SUPPORTED
-from src.tools.document_service import DocumentError, DocumentService
-from src.tools.langchain_tools import make_tools, run_tool
+from src.bootstrap import Settings, get_settings, make_tools, run_tool
+from src.domain.errors import DocumentError
+from src.domain.models import SUPPORTED
+from src.domain.ports import DocumentLookup
 
 log = logging.getLogger(__name__)
 INSTRUCTIONS = ("Tra cứu kho văn bản pháp luật và tài liệu nội bộ: liệt kê văn bản, tìm theo "
                 "nghĩa, đọc nguyên văn Điều/Khoản/Phụ lục, tìm Điều được dẫn chiếu.")
 
 
-def build_server(service: DocumentService, settings: Settings,
+def build_server(service: DocumentLookup, settings: Settings,
                  ingest: Callable[[Path, bool], dict[str, Any]] | None = None) -> FastMCP:
     mcp = FastMCP("phapluat", instructions=INSTRUCTIONS, host=settings.mcp_host,
                   port=settings.mcp_port, tools=[to_fastmcp(t) for t in make_tools(service)])
@@ -60,7 +60,8 @@ def build_server(service: DocumentService, settings: Settings,
 
 def real_ingest(settings: Settings) -> Callable[[Path, bool], dict[str, Any]]:
     """Full pipeline with every human checkpoint auto-approved (no UI on this side)."""
-    from src.ingestion.review_graph import build_ingest_graph, make_deps
+    from src.application.ingestion.review_graph import build_ingest_graph
+    from src.bootstrap import make_deps
 
     graph = build_ingest_graph(make_deps(settings))
 
@@ -74,7 +75,7 @@ def real_ingest(settings: Settings) -> Callable[[Path, bool], dict[str, Any]]:
 
 
 def main() -> None:
-    from src.agents.wiring import local_service
+    from src.bootstrap import local_service
 
     logging.basicConfig(level=logging.INFO)
     settings = get_settings()

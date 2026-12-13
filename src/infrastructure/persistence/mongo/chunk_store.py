@@ -7,7 +7,7 @@ from typing import Any
 
 from pymongo import ReplaceOne
 
-from src.core.models import Chunk, SearchHit
+from src.domain.models import Chunk, SearchHit
 from src.infrastructure.persistence.mongo.context import VECTOR_INDEX, MongoContext
 
 

@@ -3,7 +3,7 @@
 from unittest.mock import MagicMock
 
 from src.bootstrap import mongo_stores
-from src.core.models import Chunk, DocumentMeta, PreparedDocument
+from src.domain.models import Chunk, DocumentMeta, PreparedDocument
 from src.infrastructure.persistence.mongo.context import MongoContext
 from src.infrastructure.persistence.mongo.ingest_writer import MongoIngestWriter
 

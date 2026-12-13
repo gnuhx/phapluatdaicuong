@@ -5,20 +5,18 @@ No OpenAI, no MongoDB: the LLM is a fake that returns fixed ImpactLists.
 
 import pytest
 
-from src.core.models import Chunk
-from src.ingestion.impacts import (
+from src.application.documents.charts import ChartService, build_matrix, cell_value
+from src.application.ingestion.impacts import estimate, extract_impacts, run_for_document
+from src.domain.impacts import (
     PLANNING_ITEMS,
     ImpactItem,
     ImpactList,
     batches,
     columns_for,
-    estimate,
-    extract_impacts,
     quote_found,
-    run_for_document,
 )
-from src.tools.charts import ChartService, build_matrix, cell_value
-from src.tools.land_use import clean_name, find_tables, key_figures, parse_number, vn
+from src.domain.legal.land_use import clean_name, find_tables, key_figures, parse_number, vn
+from src.domain.models import Chunk
 
 QD = "5400/QĐ-UBND"
 HEADER = ("Cột: TT | Loại đất | Quy hoạch 2030 - Diện tích (ha) | Quy hoạch 2030 - Tỷ lệ (5%) | "

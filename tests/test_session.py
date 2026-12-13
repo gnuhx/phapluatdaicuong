@@ -2,11 +2,11 @@
 
 from langgraph.checkpoint.memory import InMemorySaver
 
-from src.agents.session import ChatTurn, TurnOptions, history_from, run_stats
-from src.agents.single_agent import build_researcher
-from src.ingestion.embedder import BatchEmbedder
-from src.tools.document_service import DocumentService
-from src.tools.langchain_tools import make_tools
+from src.application.documents.document_service import DocumentService
+from src.application.research.session import ChatTurn, TurnOptions, history_from, run_stats
+from src.application.research.single_agent import build_researcher
+from src.infrastructure.llm.embedder import BatchEmbedder
+from src.infrastructure.tools.langchain_tools import make_tools
 from tests.conftest import FakeConversationStore, FakeEmbedder
 from tests.test_agent import K1, ScriptedModel, ai, call, draft, repo  # noqa: F401
 

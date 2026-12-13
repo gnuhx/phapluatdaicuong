@@ -5,7 +5,7 @@ from __future__ import annotations
 import streamlit as st
 
 from app.common import documents, get_stores
-from src.ingestion.quality import fold
+from src.domain.text import fold
 
 
 @st.cache_data(ttl=60, show_spinner=False)

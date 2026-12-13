@@ -9,7 +9,8 @@ from pymongo import MongoClient
 from pymongo.errors import CollectionInvalid
 from pymongo.operations import SearchIndexModel
 
-from src.config.settings import Settings
+from src.domain.errors import MissingConfig
+from src.infrastructure.settings import Settings
 
 VECTOR_INDEX = "chunks_vector"
 FILTER_FIELDS = ["metadata.so_hieu", "metadata.loai_van_ban", "metadata.linh_vuc",
@@ -27,8 +28,6 @@ class MongoContext:
     def connect(cls, settings: Settings) -> MongoContext:
         uri = settings.mongodb_uri
         if not uri or not uri.get_secret_value():
-            from src.llm.factory import MissingConfig
-
             raise MissingConfig("Chưa có MONGODB_URI trong file .env.")
         client = MongoClient(uri.get_secret_value(), serverSelectionTimeoutMS=8000)
         return cls(client[settings.mongodb_db], settings.embed_dimensions, client)

@@ -9,9 +9,9 @@ import streamlit as st
 
 from app import render
 from app.common import ask, get_agent, get_charts, get_store, get_stores, options, settings
-from src.agents.presenter import meta_line, suggestion_tiers
-from src.agents.session import ChatTurn
-from src.llm.factory import MissingConfig
+from src.application.research.presenter import meta_line, suggestion_tiers
+from src.application.research.session import ChatTurn
+from src.domain.errors import MissingConfig
 
 WELCOME_SUGGESTIONS = 6
 
