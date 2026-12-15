@@ -23,6 +23,13 @@ class Settings(BaseSettings):
     web_domains: str = "vbpl.vn,gov.vn,chinhphu.vn,quochoi.vn"  # official sources, comma list
     web_max_pages: int = 3
     web_max_chars: int = 3000  # per page, after cleaning
+    # VietMap (Sprint 8, D-035). The tile key IS sent to the browser (style.json needs it):
+    # restrict it by HTTP referer on VietMap's "Manage API Key" page. The services key
+    # (Search/Place) is used by the backend only and never reaches a page.
+    # No tile key: the map tab is hidden and the app runs as before.
+    vietmap_tile_key: SecretStr | None = None
+    vietmap_services_key: SecretStr | None = None
+    vietmap_style: str = "lm"  # lm (sáng) | tm (đường) | dm (tối) | hm (vệ tinh)
 
     chat_model: str = "gpt-5.4-mini"
     embed_model: str = "text-embedding-3-small"

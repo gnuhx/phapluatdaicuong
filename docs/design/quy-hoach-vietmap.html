@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bản đồ định hướng phát triển · QĐ 5400/QĐ-UBND</title>
+<!--
+  How to use
+  1. Put your VietMap tilemap key in VIETMAP_KEY below (or paste it in the box when the page opens).
+  2. Serve the file over http, do not double-click it:  python3 -m http.server 8000
+     then open http://localhost:8000/quy-hoach-vietmap.html
+     (file:// sends no Referer, so a key restricted by HTTP referer will be refused.)
+  3. The figures in the right panel come from QĐ 5400/QĐ-UBND (Điều 1, Điều 4, Phụ lục 02).
+     The zones, roads and focus points on the map are ILLUSTRATIVE: the decision's text has no
+     coordinates. Load real data with "Nạp dữ liệu" (same JSON shape as "Tải dữ liệu mẫu").
+-->
+<link href="https://unpkg.com/@vietmap/vietmap-gl-js@6.0.1/dist/vietmap-gl.css" rel="stylesheet">
+<script src="https://unpkg.com/@vietmap/vietmap-gl-js@6.0.1/dist/vietmap-gl.js"></script>
+<style>
+  :root {
+    --bg: rgba(255,255,255,.94); --fg: #1f2430; --muted: #5d6473; --line: #e3e6ec;
+    --accent: #0b6e4f; --warn: #b54708; --c2030: #0072B2; --c2050: #D55E00;
+    --radius: 14px; --shadow: 0 8px 30px rgba(15,23,42,.14);
+  }
+  body.dark {
+    --bg: rgba(22,26,34,.93); --fg: #e9ecf2; --muted: #a3abba; --line: #343b4a;
+    --accent: #3fc79a; --warn: #f5a35c; --c2030: #56B4E9; --c2050: #E69F00;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font-family: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--fg); }
+  #map { position: fixed; inset: 0; }
+  .panel { position: absolute; background: var(--bg); backdrop-filter: blur(8px); border: 1px solid var(--line);
+           border-radius: var(--radius); box-shadow: var(--shadow); z-index: 2; }
+  #left { top: 16px; left: 16px; width: 300px; padding: 16px 18px; max-height: calc(100% - 32px); overflow: auto; }
+  #right { top: 16px; right: 16px; width: 360px; padding: 16px 18px; max-height: calc(100% - 32px); overflow: auto; }
+  h1 { font-size: 17px; margin: 0 0 2px; line-height: 1.3; }
+  h2 { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 18px 0 8px; }
+  .sub { color: var(--muted); font-size: 12.5px; margin: 0; }
+  .seg { display: flex; background: var(--line); border-radius: 10px; padding: 3px; gap: 3px; }
+  .seg button { flex: 1; border: 0; background: transparent; color: var(--fg); padding: 7px 4px; border-radius: 8px;
+                font: inherit; font-size: 13px; cursor: pointer; }
+  .seg button.on { background: var(--bg); box-shadow: 0 1px 4px rgba(0,0,0,.15); font-weight: 600; }
+  label.tg { display: flex; align-items: center; gap: 9px; font-size: 13.5px; padding: 5px 0; cursor: pointer; }
+  label.tg input { accent-color: var(--accent); width: 16px; height: 16px; }
+  .sw { width: 22px; height: 12px; border-radius: 3px; flex: none; }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn { border: 1px solid var(--line); background: transparent; color: var(--fg); border-radius: 9px; padding: 7px 10px;
+         font: inherit; font-size: 12.5px; cursor: pointer; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; }
+  .card .v { font-size: 18px; font-weight: 700; }
+  .card .k { font-size: 11.5px; color: var(--muted); }
+  .src { font-size: 11px; color: var(--muted); }
+  .bar-row { margin: 10px 0 12px; }
+  .bar-row .t { display: flex; justify-content: space-between; font-size: 12.5px; gap: 8px; }
+  .bar-row .delta { font-weight: 700; white-space: nowrap; }
+  .bar { height: 9px; border-radius: 5px; margin-top: 4px; }
+  .bar.y2030 { background: var(--c2030); }
+  .bar.y2050 { background: repeating-linear-gradient(45deg, var(--c2050) 0 6px, color-mix(in srgb, var(--c2050) 70%, #fff) 6px 9px); }
+  .bar-lbl { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+  .flag { color: var(--warn); font-size: 11px; }
+  .trend { font-size: 13px; margin: 6px 0; padding-left: 18px; position: relative; }
+  .trend::before { content: "↗"; position: absolute; left: 0; color: var(--accent); font-weight: 700; }
+  #timeline { left: 332px; right: 392px; bottom: 16px; padding: 12px 18px 14px; }
+  .tl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; position: relative; }
+  .tl::before { content: ""; position: absolute; left: 6%; right: 6%; top: 11px; height: 3px; background: var(--line); }
+  .node { position: relative; cursor: pointer; }
+  .dot { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--line); background: var(--bg); position: relative; z-index: 1;
+         display: grid; place-items: center; font-size: 11px; }
+  .node.on .dot { border-color: var(--accent); background: var(--accent); color: #fff; }
+  .node.past .dot { border-color: var(--accent); }
+  .node b { display: block; font-size: 13.5px; margin: 6px 0 2px; }
+  .node ul { margin: 0; padding-left: 16px; font-size: 12px; color: var(--muted); }
+  .node li { margin: 2px 0; }
+  #legend { font-size: 12px; }
+  .lg { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+  .ln { width: 26px; height: 0; border-top: 4px solid; flex: none; }
+  .ln.dash { border-top-style: dashed; }
+  #banner { top: 16px; left: 50%; transform: translateX(-50%); padding: 8px 14px; font-size: 12.5px; max-width: 420px;
+            text-align: center; border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+  #banner b { color: var(--warn); }
+  .chip { background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; font-size: 11.5px;
+          font-weight: 600; white-space: nowrap; box-shadow: 0 2px 6px rgba(0,0,0,.12); pointer-events: none; color: var(--fg); }
+  .focus { width: 18px; height: 18px; border-radius: 50%; background: var(--accent); border: 3px solid #fff;
+           box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); animation: pulse 2.2s infinite; cursor: pointer; }
+  .focus.new { background: var(--c2050); }
+  @keyframes pulse { 70% { box-shadow: 0 0 0 16px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+  @media (prefers-reduced-motion: reduce) { .focus { animation: none; } }
+  .vietmapgl-popup-content, .maplibregl-popup-content { border-radius: 12px !important; padding: 12px 14px !important;
+          font-family: inherit; max-width: 280px; color: #1f2430; }
+  .pp h4 { margin: 0 0 4px; font-size: 14px; }
+  .pp p { margin: 4px 0; font-size: 12.5px; }
+  .badge { display: inline-block; font-size: 11px; padding: 2px 7px; border-radius: 6px; margin-right: 4px; background: #eef1f5; }
+  .badge.vb { background: #e3f4ec; color: #0b6e4f; }
+  .badge.mh { background: #fdf0e3; color: #b54708; }
+  #keybox { position: fixed; inset: 0; background: rgba(10,14,22,.55); z-index: 10; display: none; place-items: center; }
+  #keybox .panel { position: static; width: min(440px, 92vw); padding: 22px; }
+  #keybox input { width: 100%; padding: 10px; border-radius: 9px; border: 1px solid var(--line); font: inherit; margin: 10px 0;
+                  background: transparent; color: var(--fg); }
+  #toast { position: fixed; bottom: 190px; left: 50%; transform: translateX(-50%); background: #2b2f38; color: #fff; padding: 9px 14px;
+           border-radius: 10px; font-size: 13px; z-index: 20; display: none; max-width: 90vw; }
+  #collapse { display: none; }
+  @media (max-width: 1180px) {
+    #right { display: none; }
+    #right.show { display: block; max-height: calc(100% - 220px); }
+    #timeline { right: 16px; }
+    #collapse { display: inline-block; }
+  }
+  @media (max-width: 900px) {
+    #left { width: calc(100% - 32px); max-height: 46vh; }
+    #right { display: none; }
+    #right.show { display: block; top: auto; bottom: 150px; left: 16px; right: 16px; width: auto; max-height: 40vh; }
+    #banner { display: none !important; }
+    #timeline { left: 16px; right: 16px; padding: 8px 12px; }
+    .node ul { display: none; }
+    #collapse { display: inline-block; }
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="left" class="panel">
+  <h1 id="title">Định hướng phát triển</h1>
+  <p class="sub" id="subtitle"></p>
+
+  <h2>Giai đoạn</h2>
+  <div class="seg" id="phaseSeg">
+    <button data-p="0">Hiện trạng</button><button data-p="1">2030</button><button data-p="2">2050</button>
+  </div>
+  <div class="btns" style="margin-top:8px">
+    <button class="btn" id="play">▶ Chạy lộ trình</button>
+    <button class="btn" id="collapse">📊 Số liệu</button>
+  </div>
+
+  <h2>Lớp bản đồ</h2>
+  <label class="tg"><input type="checkbox" id="lyHeat" checked>🔥 Heatmap cường độ phát triển</label>
+  <label class="tg"><input type="checkbox" id="lyZone" checked>🧩 Phân khu chức năng</label>
+  <label class="tg"><input type="checkbox" id="lyRoad" checked>🛣️ Mạng lưới đường</label>
+  <label class="tg"><input type="checkbox" id="lyFocus" checked>📍 Trọng tâm phát triển</label>
+  <label class="tg"><input type="checkbox" id="ly3d">🏙️ Khối 3D (mật độ)</label>
+
+  <h2>Nền bản đồ</h2>
+  <div class="seg" id="styleSeg">
+    <button data-s="lm">Sáng</button><button data-s="tm">Đường</button><button data-s="dm">Tối</button><button data-s="hm">Vệ tinh</button>
+  </div>
+
+  <h2>Dữ liệu</h2>
+  <div class="btns">
+    <button class="btn primary" id="loadBtn">⬆ Nạp dữ liệu</button>
+    <button class="btn" id="exportBtn">⬇ Tải dữ liệu mẫu</button>
+    <button class="btn" id="keyBtn">🔑 Đổi key</button>
+  </div>
+  <h2>Chú giải</h2>
+  <div id="legend"></div>
+
+  <input type="file" id="file" accept=".json,.geojson,application/json" hidden>
+  <p class="src" style="margin-top:8px">Nạp file .json (cùng dạng với dữ liệu mẫu) hoặc .geojson. Dữ liệu chỉ đọc trong trình duyệt, không gửi đi đâu.</p>
+</div>
+
+<div id="right" class="panel">
+  <h2 style="margin-top:0">Quy mô theo quyết định</h2>
+  <div class="cards" id="cards"></div>
+  <h2>Cơ cấu sử dụng đất · 2030 → 2050</h2>
+  <div id="bars"></div>
+  <h2>Xu hướng chính</h2>
+  <div id="trends"></div>
+  <p class="src" id="srcNote"></p>
+</div>
+
+<div id="banner" class="panel"></div>
+
+<div id="timeline" class="panel"><div class="tl" id="tl"></div></div>
+
+
+<div id="keybox">
+  <div class="panel">
+    <h1>Nhập VietMap API key</h1>
+    <p class="sub">Key loại <b>tilemap</b> (dùng cho style.json). Key chỉ lưu trong trình duyệt này.</p>
+    <input id="keyInput" placeholder="Dán API key vào đây" autocomplete="off">
+    <div class="btns"><button class="btn primary" id="keySave">Mở bản đồ</button></div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+// ---------------------------------------------------------------------------
+// 1. Config
+// ---------------------------------------------------------------------------
+const VIETMAP_KEY = "";          // <-- paste your VietMap tilemap API key here
+const KEY_STORE = "vietmap_key";
+const PHASES = ["hien_trang", "2030", "2050"];
+const PHASE_LABEL = { hien_trang: "Hiện trạng", "2030": "Đến 2030", "2050": "Đến 2050" };
+const STYLE_URL = s => `https://maps.vietmap.vn/maps/styles/${s}/style.json?apikey=${encodeURIComponent(apiKey)}`;
+
+// Okabe-Ito palette: safe for red-green colour blindness. Colour is never the only cue
+// (legend names, dashed vs solid lines, labels on the map).
+const FUNC = {
+  do_thi:    { ten: "Đô thị, dân cư",        mau: "#E69F00" },
+  du_lich:   { ten: "Du lịch, dịch vụ",      mau: "#56B4E9" },
+  cay_xanh:  { ten: "Cây xanh, mặt nước",    mau: "#009E73" },
+  dich_vu:   { ten: "Hạ tầng, logistics",    mau: "#CC79A7" },
+  nong_nghiep:{ ten: "Nông nghiệp",          mau: "#F0E442" },
+};
+const ROAD = {
+  hien_trang: { ten: "Đường hiện trạng",   mau: "#6b7280", dash: false },
+  mo_moi:     { ten: "Đường mở mới",       mau: "#D55E00", dash: true },
+  nang_cap:   { ten: "Đường nâng cấp",     mau: "#0072B2", dash: true },
+};
+
+// ---------------------------------------------------------------------------
+// 2. Data. so_lieu + moc: from QĐ 5400/QĐ-UBND. geo: ILLUSTRATIVE ONLY.
+// ---------------------------------------------------------------------------
+const Z = (coords) => ({ type: "Polygon", coordinates: [[...coords, coords[0]]] });
+const L = (coords) => ({ type: "LineString", coordinates: coords });
+const P = (c) => ({ type: "Point", coordinates: c });
+const feat = (geometry, properties) => ({ type: "Feature", geometry, properties });
+
+let PLAN = {
+  meta: {
+    ten: "QĐ 5400/QĐ-UBND · Quy hoạch Mũi Né",
+    pham_vi: "Phan Thiết – Mũi Né",
+    center: [108.20, 10.99], zoom: 10.7,
+    ghi_chu: "Số liệu lấy từ văn bản. Phân khu, tuyến đường, trọng tâm trên bản đồ là MINH HOẠ vì văn bản không có toạ độ: nạp bản đồ quy hoạch thật để thay.",
+  },
+  so_lieu: {
+    tong_dien_tich: { gia_tri: 28661.25, don_vi: "ha", can_cu: "Điều 1 khoản 1" },
+    dan_so: { "2030": 490800, "2050": 850000, can_cu: "Điều 1 khoản 4" },
+    dat: [
+      { ten: "Khu đất dân dụng", y2030: 4763.53, y2050: 7699.77, can_cu: "Phụ lục 02" },
+      { ten: "Đất cây xanh sử dụng công cộng", y2030: 393.96, y2050: 687.37, can_cu: "Phụ lục 02",
+        ocr: "Số 2030 đọc từ bản scan" },
+      { ten: "Khu đất ngoài dân dụng", y2030: 11035.26, y2050: 15705.52, can_cu: "Phụ lục 02",
+        ocr: "Đọc từ bản scan, chưa đối chiếu" },
+      { ten: "Đất dịch vụ, du lịch", y2030: 2623.43, y2050: 2807.76, can_cu: "Phụ lục 02",
+        ocr: "Đọc từ bản scan, chưa đối chiếu" },
+    ],
+  },
+  moc: {
+    hien_trang: ["Thay thế QĐ 1197/QĐ-UBND ngày 27/5/2020 của UBND tỉnh Bình Thuận (Điều 4)",
+                 "Phạm vi 28.661,25 ha (Điều 1 khoản 1)"],
+    "2030": ["Dân số dự báo 490.800 người (Điều 1 khoản 4)",
+             "Đất dân dụng 4.763,53 ha (Phụ lục 02)"],
+    "2050": ["Dân số dự báo 850.000 người (Điều 1 khoản 4)",
+             "Đất dân dụng 7.699,77 ha, cây xanh công cộng 687,37 ha (Phụ lục 02)"],
+  },
+  geo: { type: "FeatureCollection", features: [
+    // ---- zones (ILLUSTRATIVE) ----
+    feat(Z([[108.088,10.938],[108.142,10.944],[108.146,10.978],[108.094,10.982]]),
+      { loai: "phan_khu", ten: "Phân khu A · Đô thị trung tâm", chuc_nang: "do_thi", giai_doan: "hien_trang",
+        cuong_do: { hien_trang: .75, "2030": .85, "2050": .95 }, mo_ta: "Lõi đô thị hiện hữu, tái thiết và nâng mật độ.", nguon: "minh_hoa" }),
+    feat(Z([[108.175,10.952],[108.262,10.951],[108.266,10.982],[108.180,10.986]]),
+      { loai: "phan_khu", ten: "Phân khu B · Du lịch ven biển", chuc_nang: "du_lich", giai_doan: "hien_trang",
+        cuong_do: { hien_trang: .55, "2030": .72, "2050": .85 }, mo_ta: "Dải resort, dịch vụ ven biển hiện có.", nguon: "minh_hoa" }),
+    feat(Z([[108.118,10.992],[108.196,10.990],[108.200,11.042],[108.122,11.046]]),
+      { loai: "phan_khu", ten: "Phân khu C · Đô thị mới phía Bắc", chuc_nang: "do_thi", giai_doan: "2030",
+        cuong_do: { hien_trang: 0, "2030": .45, "2050": .8 }, mo_ta: "Khu dân cư mới, đón phần dân số tăng thêm.", nguon: "minh_hoa" }),
+    feat(Z([[108.204,10.992],[108.242,10.990],[108.246,11.034],[108.208,11.036]]),
+      { loai: "phan_khu", ten: "Phân khu D · Hành lang cây xanh", chuc_nang: "cay_xanh", giai_doan: "2030",
+        cuong_do: { hien_trang: 0, "2030": .15, "2050": .25 }, mo_ta: "Vùng đệm cây xanh, mặt nước giữa các khu đô thị.", nguon: "minh_hoa" }),
+    feat(Z([[108.282,10.968],[108.360,10.972],[108.362,11.022],[108.286,11.020]]),
+      { loai: "phan_khu", ten: "Phân khu E · Du lịch sinh thái", chuc_nang: "du_lich", giai_doan: "2050",
+        cuong_do: { hien_trang: 0, "2030": 0, "2050": .6 }, mo_ta: "Mở rộng du lịch sang vùng phía Đông.", nguon: "minh_hoa" }),
+    feat(Z([[108.040,10.990],[108.100,10.988],[108.104,11.032],[108.044,11.034]]),
+      { loai: "phan_khu", ten: "Phân khu F · Hạ tầng, logistics", chuc_nang: "dich_vu", giai_doan: "2050",
+        cuong_do: { hien_trang: 0, "2030": 0, "2050": .55 }, mo_ta: "Khu đầu mối hạ tầng, kho bãi.", nguon: "minh_hoa" }),
+    // ---- roads (ILLUSTRATIVE) ----
+    feat(L([[108.095,10.936],[108.160,10.948],[108.222,10.956],[108.280,10.952],[108.330,10.962]]),
+      { loai: "duong", ten: "Trục ven biển", trang_thai: "hien_trang", giai_doan: "hien_trang", nguon: "minh_hoa" }),
+    feat(L([[108.030,10.985],[108.120,10.986],[108.240,10.988]]),
+      { loai: "duong", ten: "Trục Đông – Tây hiện hữu", trang_thai: "hien_trang", giai_doan: "hien_trang", nguon: "minh_hoa" }),
+    feat(L([[108.060,11.016],[108.160,11.020],[108.260,11.012],[108.340,11.002]]),
+      { loai: "duong", ten: "Trục Đông – Tây phía Bắc", trang_thai: "mo_moi", giai_doan: "2030", nguon: "minh_hoa" }),
+    feat(L([[108.160,10.950],[108.164,11.000],[108.168,11.046]]),
+      { loai: "duong", ten: "Trục Bắc – Nam kết nối", trang_thai: "mo_moi", giai_doan: "2030", nguon: "minh_hoa" }),
+    feat(L([[108.240,10.988],[108.300,10.990],[108.360,10.994]]),
+      { loai: "duong", ten: "Nâng cấp trục nối phía Đông", trang_thai: "nang_cap", giai_doan: "2050", nguon: "minh_hoa" }),
+    // ---- focus points (ILLUSTRATIVE) ----
+    feat(P([108.226,10.968]), { loai: "trong_tam", ten: "Cụm du lịch – nghỉ dưỡng", giai_doan: "hien_trang", nguon: "minh_hoa" }),
+    feat(P([108.158,11.016]), { loai: "trong_tam", ten: "Trung tâm hành chính – dịch vụ mới", giai_doan: "2030", nguon: "minh_hoa" }),
+    feat(P([108.072,11.012]), { loai: "trong_tam", ten: "Đầu mối giao thông", giai_doan: "2050", nguon: "minh_hoa" }),
+    feat(P([108.322,10.996]), { loai: "trong_tam", ten: "Trung tâm du lịch sinh thái", giai_doan: "2050", nguon: "minh_hoa" }),
+  ]},
+};
+
+// ---------------------------------------------------------------------------
+// 3. Helpers
+// ---------------------------------------------------------------------------
+const $ = id => document.getElementById(id);
+const fmt = (n, d = 2) => Number(n).toLocaleString("vi-VN", { maximumFractionDigits: d });
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ord = p => Math.max(0, PHASES.indexOf(String(p ?? "hien_trang")));
+function toast(msg, ms = 4500) { const t = $("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", ms); }
+function storeGet(k) { try { return localStorage.getItem(k) || ""; } catch { return ""; } }
+function storeSet(k, v) { try { localStorage.setItem(k, v); } catch { /* storage may be blocked */ } }
+
+function intensity(f, phase) {
+  let c = f.properties.cuong_do;
+  // features picked from the map come back with nested objects serialised as JSON strings
+  if (typeof c === "string") { try { c = JSON.parse(c); } catch { c = Number(c) || null; } }
+  if (typeof c === "number") return ord(f.properties.giai_doan) <= phase ? c : 0;
+  if (!c) return ord(f.properties.giai_doan) <= phase ? .5 : 0;
+  let v = 0;
+  for (let i = 0; i <= phase; i++) if (c[PHASES[i]] != null) v = c[PHASES[i]];
+  return v;
+}
+function inRing(pt, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+function rings(geom) { return geom.type === "Polygon" ? [geom.coordinates[0]] : geom.type === "MultiPolygon" ? geom.coordinates.map(p => p[0]) : []; }
+function centroid(geom) {
+  const r = rings(geom)[0] || [];
+  const pts = r.length > 1 ? r.slice(0, -1) : r;
+  const s = pts.reduce((a, p) => [a[0] + p[0], a[1] + p[1]], [0, 0]);
+  return pts.length ? [s[0] / pts.length, s[1] / pts.length] : geom.coordinates;
+}
+const isZone = f => f.properties?.loai === "phan_khu" && /Polygon/.test(f.geometry?.type);
+const isRoad = f => f.properties?.loai === "duong" && /LineString/.test(f.geometry?.type);
+const isFocus = f => f.properties?.loai === "trong_tam" && f.geometry?.type === "Point";
+const illustrative = () => PLAN.meta?.minh_hoa === true || PLAN.geo.features.some(f => f.properties?.nguon === "minh_hoa");
+
+// ---------------------------------------------------------------------------
+// 4. Derived sources for the current phase
+// ---------------------------------------------------------------------------
+let phase = 2;
+function zonesFC() {
+  return { type: "FeatureCollection", features: PLAN.geo.features.filter(isZone).map((f, i) => ({
+    ...f, id: i, properties: { ...f.properties, _ord: ord(f.properties.giai_doan), _cd: intensity(f, phase),
+      _mau: FUNC[f.properties.chuc_nang]?.mau || "#999", _h: Math.round(60 + intensity(f, phase) * 900) } })) };
+}
+function roadsFC() {
+  return { type: "FeatureCollection", features: PLAN.geo.features.filter(isRoad).map(f => ({
+    ...f, properties: { ...f.properties, _ord: ord(f.properties.giai_doan), _mau: ROAD[f.properties.trang_thai]?.mau || "#888" } })) };
+}
+function heatFC() {
+  // A grid of weighted points inside every zone + focus points: the heat follows the timeline.
+  const out = [];
+  for (const f of PLAN.geo.features) {
+    if (isZone(f)) {
+      const w = intensity(f, phase); if (!w) continue;
+      for (const ring of rings(f.geometry)) {
+        const xs = ring.map(p => p[0]), ys = ring.map(p => p[1]);
+        const step = Math.max((Math.max(...xs) - Math.min(...xs)) / 14, 0.0025);
+        let k = 0;
+        for (let x = Math.min(...xs); x <= Math.max(...xs); x += step)
+          for (let y = Math.min(...ys); y <= Math.max(...ys); y += step) {
+            // deterministic jitter so the grid does not show as a checkerboard
+            const jx = x + (Math.sin(++k * 12.9898) * .5) * step, jy = y + (Math.sin(k * 78.233) * .5) * step;
+            if (inRing([jx, jy], ring)) out.push({ type: "Feature", geometry: P([jx, jy]), properties: { w } });
+          }
+      }
+    } else if (isFocus(f) && ord(f.properties.giai_doan) <= phase) {
+      out.push({ type: "Feature", geometry: f.geometry, properties: { w: 1.6 } });
+    }
+  }
+  return { type: "FeatureCollection", features: out };
+}
+
+// ---------------------------------------------------------------------------
+// 5. Map
+// ---------------------------------------------------------------------------
+let map, apiKey = VIETMAP_KEY || storeGet(KEY_STORE), styleName = "lm", markers = [];
+const VIS = { heat: true, zone: true, road: true, focus: true, d3: false };
+
+function addLayers() {
+  if (!map.getSource("zones")) {
+    map.addSource("zones", { type: "geojson", data: zonesFC() });
+    map.addSource("roads", { type: "geojson", data: roadsFC() });
+    map.addSource("heat", { type: "geojson", data: heatFC() });
+  }
+  const visible = ["<=", ["get", "_ord"], ["literal", phase]];
+  const add = (layer) => { if (!map.getLayer(layer.id)) map.addLayer(layer); };
+  const heatLayer = { id: "heat", type: "heatmap", source: "heat",
+    paint: {
+      "heatmap-weight": ["get", "w"],
+      "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 9, .35, 12, .8, 15, 1.6],
+      "heatmap-radius": ["interpolate", ["exponential", 2], ["zoom"], 9, 12, 11, 34, 13, 120, 15, 420],
+      "heatmap-opacity": .72,
+      // sequential ramp with rising lightness (readable without hue)
+      "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"],
+        0, "rgba(0,0,0,0)", .15, "#fcfdbf", .4, "#fc8961", .7, "#b73779", 1, "#51127c"] } };
+  add({ id: "zone-fill", type: "fill", source: "zones", filter: visible,
+    paint: { "fill-color": ["get", "_mau"], "fill-opacity": ["case", ["boolean", ["feature-state", "hover"], false], .55, .3] } });
+  add({ id: "zone-3d", type: "fill-extrusion", source: "zones", filter: visible,
+    layout: { visibility: "none" },
+    paint: { "fill-extrusion-color": ["get", "_mau"], "fill-extrusion-height": ["get", "_h"],
+             "fill-extrusion-opacity": .78 } });
+  add(heatLayer);
+  add({ id: "zone-line-now", type: "line", source: "zones", filter: ["all", visible, ["==", ["get", "_ord"], 0]],
+    paint: { "line-color": ["get", "_mau"], "line-width": 2 } });
+  add({ id: "zone-line-plan", type: "line", source: "zones", filter: ["all", visible, [">", ["get", "_ord"], 0]],
+    paint: { "line-color": ["get", "_mau"], "line-width": 2.2, "line-dasharray": [2, 1.5] } });
+  add({ id: "road-glow", type: "line", source: "roads",
+    filter: ["all", [">", ["literal", phase], 0], ["==", ["get", "_ord"], ["literal", phase]]],
+    paint: { "line-color": ["get", "_mau"], "line-width": 14, "line-blur": 8, "line-opacity": .45 } });
+  add({ id: "road-now", type: "line", source: "roads", filter: ["all", visible, ["==", ["get", "trang_thai"], "hien_trang"]],
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": ["get", "_mau"], "line-width": ["interpolate", ["linear"], ["zoom"], 9, 2.5, 14, 6] } });
+  add({ id: "road-plan", type: "line", source: "roads", filter: ["all", visible, ["!=", ["get", "trang_thai"], "hien_trang"]],
+    layout: { "line-join": "round" },
+    paint: { "line-color": ["get", "_mau"], "line-width": ["interpolate", ["linear"], ["zoom"], 9, 3.5, 14, 8],
+             "line-dasharray": [1.6, 1.1] } });
+  applyVisibility();
+}
+
+function refreshSources() {
+  if (!map?.getSource("zones")) return;
+  map.getSource("zones").setData(zonesFC());
+  map.getSource("roads").setData(roadsFC());
+  map.getSource("heat").setData(heatFC());
+  const visible = ["<=", ["get", "_ord"], ["literal", phase]];
+  map.setFilter("zone-fill", visible);
+  map.setFilter("zone-3d", visible);
+  map.setFilter("zone-line-now", ["all", visible, ["==", ["get", "_ord"], 0]]);
+  map.setFilter("zone-line-plan", ["all", visible, [">", ["get", "_ord"], 0]]);
+  map.setFilter("road-glow", ["all", [">", ["literal", phase], 0], ["==", ["get", "_ord"], ["literal", phase]]]);
+  map.setFilter("road-now", ["all", visible, ["==", ["get", "trang_thai"], "hien_trang"]]);
+  map.setFilter("road-plan", ["all", visible, ["!=", ["get", "trang_thai"], "hien_trang"]]);
+  drawMarkers();
+}
+
+function applyVisibility() {
+  if (!map?.getLayer("heat")) return;
+  const set = (id, on) => map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+  set("heat", VIS.heat);
+  set("zone-fill", VIS.zone && !VIS.d3);
+  map.setPaintProperty("zone-fill", "fill-opacity", ["case", ["boolean", ["feature-state", "hover"], false], .55, VIS.heat ? .14 : .32]);
+  set("zone-3d", VIS.zone && VIS.d3);
+  set("zone-line-now", VIS.zone && !VIS.d3);
+  set("zone-line-plan", VIS.zone && !VIS.d3);
+  ["road-glow", "road-now", "road-plan"].forEach(id => set(id, VIS.road));
+  drawMarkers();
+}
+
+function drawMarkers() {
+  markers.forEach(m => m.remove()); markers = [];
+  if (!map) return;
+  for (const f of PLAN.geo.features) {
+    const o = ord(f.properties?.giai_doan);
+    if (o > phase) continue;
+    if (isFocus(f) && VIS.focus) {
+      const el = document.createElement("div");
+      el.className = "focus" + (o === phase && phase > 0 ? " new" : "");
+      el.title = f.properties.ten;
+      el.addEventListener("click", e => { e.stopPropagation(); popup(f, f.geometry.coordinates); });
+      markers.push(new vietmapgl.Marker({ element: el }).setLngLat(f.geometry.coordinates).addTo(map));
+    }
+    if (isZone(f) && VIS.zone && !VIS.d3) {
+      const el = document.createElement("div");
+      el.className = "chip";
+      el.textContent = (f.properties.ten || "").split("·").pop().trim() + (o > 0 ? ` · ${PHASES[o]}` : "");
+      const r = rings(f.geometry)[0];
+      const nw = [Math.min(...r.map(c => c[0])), Math.max(...r.map(c => c[1]))];
+      markers.push(new vietmapgl.Marker({ element: el, anchor: "top-left", offset: [6, 6] }).setLngLat(nw).addTo(map));
+    }
+  }
+}
+
+function popup(f, lngLat) {
+  const p = f.properties;
+  const kind = p.loai === "phan_khu" ? (FUNC[p.chuc_nang]?.ten || "Phân khu")
+             : p.loai === "duong" ? (ROAD[p.trang_thai]?.ten || "Đường") : "Trọng tâm phát triển";
+  const src = p.nguon === "van_ban"
+    ? `<span class="badge vb">📘 Theo văn bản${p.can_cu ? " · " + esc(p.can_cu) : ""}</span>`
+    : `<span class="badge mh">✏️ Minh hoạ, chưa có toạ độ thật</span>`;
+  new vietmapgl.Popup({ offset: 12, maxWidth: "300px" }).setLngLat(lngLat).setHTML(
+    `<div class="pp"><h4>${esc(p.ten)}</h4><p><span class="badge">${esc(kind)}</span>
+     <span class="badge">${esc(PHASE_LABEL[p.giai_doan] || p.giai_doan || "")}</span></p>
+     ${p.mo_ta ? `<p>${esc(p.mo_ta)}</p>` : ""}
+     ${p.loai === "phan_khu" ? `<p>Cường độ phát triển (${esc(PHASE_LABEL[PHASES[phase]])}): <b>${Math.round(intensity(f, phase) * 100)}%</b></p>` : ""}
+     <p>${src}</p></div>`).addTo(map);
+}
+
+function initMap() {
+  map = new vietmapgl.Map({ container: "map", style: STYLE_URL(styleName),
+    center: PLAN.meta.center || [108.2, 10.99], zoom: PLAN.meta.zoom || 10.7, pitch: 0, attributionControl: true });
+  map.addControl(new vietmapgl.NavigationControl({ visualizePitch: true }), "bottom-right");
+  map.addControl(new vietmapgl.ScaleControl({ unit: "metric" }), "bottom-right");
+  map.on("style.load", addLayers);
+  map.on("error", e => {
+    const s = e?.error?.status;
+    if (s === 401 || s === 403) toast("VietMap từ chối key (401/403): key sai, hết hạn, hoặc domain chưa được phép trong Manage API Key.", 9000);
+    else if (s === 423) toast("VietMap trả 423: hết quota, API chưa bật, hoặc nhầm loại key.", 9000);
+  });
+  let hovered = null;
+  const pickable = ["zone-fill", "zone-3d", "road-now", "road-plan"];
+  map.on("mousemove", e => {
+    const layers = pickable.filter(id => map.getLayer(id) && map.getLayoutProperty(id, "visibility") !== "none");
+    const hit = layers.length ? map.queryRenderedFeatures(e.point, { layers })[0] : null;
+    map.getCanvas().style.cursor = hit ? "pointer" : "";
+    if (hovered !== null) map.setFeatureState({ source: "zones", id: hovered }, { hover: false });
+    hovered = hit && hit.source === "zones" ? hit.id : null;
+    if (hovered !== null) map.setFeatureState({ source: "zones", id: hovered }, { hover: true });
+  });
+  map.on("click", e => {
+    const layers = pickable.filter(id => map.getLayer(id) && map.getLayoutProperty(id, "visibility") !== "none");
+    const hit = layers.length ? map.queryRenderedFeatures(e.point, { layers })[0] : null;
+    if (hit) popup(hit, e.lngLat);
+  });
+  if (location.protocol === "file:") toast("Đang mở bằng file://. Nếu key có giới hạn domain, hãy chạy: python3 -m http.server", 8000);
+}
+
+// ---------------------------------------------------------------------------
+// 6. Panels
+// ---------------------------------------------------------------------------
+function renderPanels() {
+  const m = PLAN.meta || {}, s = PLAN.so_lieu || {};
+  $("title").textContent = m.ten || "Định hướng phát triển";
+  $("subtitle").textContent = m.pham_vi ? `Phạm vi: ${m.pham_vi}` : "";
+  const cards = [];
+  if (s.tong_dien_tich) cards.push([fmt(s.tong_dien_tich.gia_tri) + " " + (s.tong_dien_tich.don_vi || ""), "Tổng diện tích", s.tong_dien_tich.can_cu]);
+  if (s.dan_so) {
+    for (const y of ["2030", "2050"]) if (s.dan_so[y]) cards.push([fmt(s.dan_so[y], 0), `Dân số dự báo ${y}`, s.dan_so.can_cu]);
+    if (s.dan_so["2030"] && s.dan_so["2050"])
+      cards.push(["+" + fmt((s.dan_so["2050"] / s.dan_so["2030"] - 1) * 100, 1) + "%", "Dân số 2030 → 2050", "tính từ 2 số trên"]);
+  }
+  $("cards").innerHTML = cards.map(([v, k, c]) => `<div class="card"><div class="v">${esc(v)}</div><div class="k">${esc(k)}</div>${c ? `<div class="src">${esc(c)}</div>` : ""}</div>`).join("");
+
+  const rows = (s.dat || []).filter(r => r.y2030 != null && r.y2050 != null);
+  const max = Math.max(1, ...rows.flatMap(r => [r.y2030, r.y2050]));
+  $("bars").innerHTML = rows.length ? `<div class="bar-lbl" style="margin-bottom:4px"><span><span class="sw" style="display:inline-block;background:var(--c2030);vertical-align:middle"></span> 2030 (đặc)</span><span><span class="sw" style="display:inline-block;background:var(--c2050);vertical-align:middle"></span> 2050 (sọc)</span></div>` +
+    rows.map(r => {
+      const d = (r.y2050 / r.y2030 - 1) * 100;
+      return `<div class="bar-row"><div class="t"><span>${esc(r.ten)}${r.ocr ? ` <span class="flag" title="${esc(r.ocr)}">⚠</span>` : ""}</span>
+        <span class="delta">${d >= 0 ? "↑ +" : "↓ "}${fmt(d, 1)}%</span></div>
+        <div class="bar y2030" style="width:${(r.y2030 / max * 100).toFixed(1)}%"></div>
+        <div class="bar y2050" style="width:${(r.y2050 / max * 100).toFixed(1)}%"></div>
+        <div class="bar-lbl"><span>${fmt(r.y2030)} ha</span><span>${fmt(r.y2050)} ha</span></div></div>`;
+    }).join("") : `<p class="sub">Chưa có số liệu sử dụng đất.</p>`;
+
+  const trends = rows.map(r => ({ r, d: (r.y2050 / r.y2030 - 1) * 100 })).sort((a, b) => b.d - a.d);
+  const tl = [];
+  if (trends[0]) tl.push(`Tăng nhanh nhất: <b>${esc(trends[0].r.ten.toLowerCase())}</b>, gấp ${fmt(trends[0].r.y2050 / trends[0].r.y2030, 2)} lần.`);
+  if (trends.length > 1) { const t = trends[trends.length - 1]; tl.push(`Tăng chậm nhất: <b>${esc(t.r.ten.toLowerCase())}</b> (${t.d >= 0 ? "+" : ""}${fmt(t.d, 1)}%).`); }
+  const dd = rows.find(r => /dân dụng/i.test(r.ten) && !/ngoài/i.test(r.ten));
+  if (dd && s.dan_so?.["2030"] && s.dan_so?.["2050"]) {
+    const a = dd.y2030 * 1e4 / s.dan_so["2030"], b = dd.y2050 * 1e4 / s.dan_so["2050"];
+    tl.push(`Đất dân dụng bình quân: ${fmt(a, 1)} → ${fmt(b, 1)} m²/người (${b < a ? "đô thị nén chặt hơn" : "giãn ra"}).`);
+  }
+  const geoCount = {};
+  PLAN.geo.features.forEach(f => { const k = `${f.properties?.loai}|${f.properties?.giai_doan}`; geoCount[k] = (geoCount[k] || 0) + 1; });
+  $("trends").innerHTML = tl.map(t => `<div class="trend">${t}</div>`).join("") || `<p class="sub">Chưa đủ số liệu.</p>`;
+  $("srcNote").textContent = "⚠ = số đọc từ bản scan (OCR), đối chiếu bản gốc trước khi trích dẫn. " + (m.ghi_chu || "");
+
+  $("tl").innerHTML = PHASES.map((p, i) => {
+    const items = [...(PLAN.moc?.[p] || []).map(esc)];
+    const newRoads = PLAN.geo.features.filter(f => isRoad(f) && f.properties.giai_doan === p && f.properties.trang_thai !== "hien_trang").length;
+    const newZones = PLAN.geo.features.filter(f => isZone(f) && f.properties.giai_doan === p).length;
+    const tag = illustrative() ? " <i>(minh hoạ)</i>" : "";
+    if (i > 0 && newRoads) items.push(`${newRoads} tuyến đường mở mới / nâng cấp${tag}`);
+    if (i > 0 && newZones) items.push(`${newZones} phân khu mới${tag}`);
+    return `<div class="node ${i === phase ? "on" : i < phase ? "past" : ""}" data-p="${i}"><div class="dot">${i === phase ? "●" : ""}</div>
+      <b>${esc(PHASE_LABEL[p])}</b><ul>${items.map(t => `<li>${t}</li>`).join("")}</ul></div>`;
+  }).join("");
+  document.querySelectorAll(".node").forEach(n => n.onclick = () => setPhase(+n.dataset.p));
+
+  const ill = illustrative();
+  $("banner").style.display = ill ? "block" : "none";
+  $("banner").innerHTML = `<b>MINH HOẠ</b> · Phân khu, đường, trọng tâm trên bản đồ chưa phải toạ độ quy hoạch thật. Số liệu bên phải lấy từ văn bản.`;
+  renderLegend();
+}
+
+function renderLegend() {
+  const used = new Set(PLAN.geo.features.filter(isZone).map(f => f.properties.chuc_nang));
+  const usedR = new Set(PLAN.geo.features.filter(isRoad).map(f => f.properties.trang_thai));
+  $("legend").innerHTML =
+    Object.entries(FUNC).filter(([k]) => used.has(k)).map(([, v]) => `<div class="lg"><span class="sw" style="background:${v.mau}"></span>${v.ten}</div>`).join("") +
+    `<div class="lg"><span class="ln" style="border-color:#888"></span>Viền liền: hiện trạng · viền đứt: quy hoạch</div>` +
+    Object.entries(ROAD).filter(([k]) => usedR.has(k)).map(([, v]) => `<div class="lg"><span class="ln ${v.dash ? "dash" : ""}" style="border-color:${v.mau}"></span>${v.ten}</div>`).join("") +
+    `<div class="lg"><span class="sw" style="background:linear-gradient(90deg,#fcfdbf,#fc8961,#b73779,#51127c)"></span>Heatmap: nhạt → đậm = ít → nhiều phát triển</div>`;
+}
+
+function setPhase(p) {
+  phase = p;
+  document.querySelectorAll("#phaseSeg button").forEach(b => b.classList.toggle("on", +b.dataset.p === p));
+  renderPanels(); refreshSources();
+}
+
+// ---------------------------------------------------------------------------
+// 7. Data import / export
+// ---------------------------------------------------------------------------
+function validate(obj) {
+  if (obj?.type === "FeatureCollection") return { ...PLAN, meta: { ...PLAN.meta, minh_hoa: false }, geo: obj };
+  if (obj && obj.geo?.type === "FeatureCollection") return { meta: {}, so_lieu: {}, moc: {}, ...obj };
+  throw new Error("Cần một FeatureCollection, hoặc object có trường geo là FeatureCollection.");
+}
+$("loadBtn").onclick = () => $("file").click();
+$("file").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    PLAN = validate(JSON.parse(await f.text()));
+    const bad = PLAN.geo.features.filter(x => !isZone(x) && !isRoad(x) && !isFocus(x)).length;
+    renderPanels(); refreshSources();
+    if (PLAN.meta.center) map?.flyTo({ center: PLAN.meta.center, zoom: PLAN.meta.zoom || map.getZoom() });
+    toast(`Đã nạp ${PLAN.geo.features.length - bad} đối tượng` + (bad ? `, bỏ qua ${bad} đối tượng thiếu "loai" hoặc sai kiểu hình học.` : "."));
+  } catch (err) { toast("Không đọc được file: " + err.message, 7000); }
+  e.target.value = "";
+};
+$("exportBtn").onclick = () => {
+  const blob = new Blob([JSON.stringify(PLAN, null, 2)], { type: "application/json" });
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: "du-lieu-quy-hoach-mau.json" });
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+// ---------------------------------------------------------------------------
+// 8. Controls
+// ---------------------------------------------------------------------------
+document.querySelectorAll("#phaseSeg button").forEach(b => b.onclick = () => setPhase(+b.dataset.p));
+document.querySelectorAll("#styleSeg button").forEach(b => b.onclick = () => {
+  styleName = b.dataset.s;
+  document.querySelectorAll("#styleSeg button").forEach(x => x.classList.toggle("on", x === b));
+  document.body.classList.toggle("dark", styleName === "dm" || styleName === "hm");
+  map?.setStyle(STYLE_URL(styleName), { diff: false });   // full reload: custom layers are re-added on style.load
+});
+const bind = (id, key, after) => $(id).onchange = e => { VIS[key] = e.target.checked; applyVisibility(); after?.(); };
+bind("lyHeat", "heat"); bind("lyZone", "zone"); bind("lyRoad", "road"); bind("lyFocus", "focus");
+bind("ly3d", "d3", () => map?.easeTo({ pitch: VIS.d3 ? 55 : 0, bearing: VIS.d3 ? -18 : 0, duration: 900 }));
+$("collapse").onclick = () => $("right").classList.toggle("show");
+let timer = null;
+$("play").onclick = () => {
+  if (timer) { clearInterval(timer); timer = null; $("play").textContent = "▶ Chạy lộ trình"; return; }
+  let i = 0; setPhase(0); $("play").textContent = "⏸ Dừng";
+  timer = setInterval(() => { i++; if (i > 2) { clearInterval(timer); timer = null; $("play").textContent = "▶ Chạy lộ trình"; return; } setPhase(i); }, 2200);
+};
+$("keyBtn").onclick = () => { $("keyInput").value = apiKey; $("keybox").style.display = "grid"; };
+$("keySave").onclick = () => {
+  const k = $("keyInput").value.trim(); if (!k) return;
+  apiKey = k; storeSet(KEY_STORE, k); $("keybox").style.display = "none";
+  if (map) map.setStyle(STYLE_URL(styleName), { diff: false }); else initMap();
+};
+
+// ---------------------------------------------------------------------------
+// 9. Start
+// ---------------------------------------------------------------------------
+document.querySelector(`#styleSeg button[data-s="${styleName}"]`).classList.add("on");
+setPhase(2);
+if (typeof vietmapgl === "undefined") toast("Không tải được thư viện VietMap GL (unpkg.com). Kiểm tra mạng.", 10000);
+else if (!apiKey) $("keybox").style.display = "grid";
+else initMap();
+</script>
+</body>
+</html>

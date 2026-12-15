@@ -43,6 +43,7 @@ class MongoContext:
         self.db.chunks.create_index("metadata.source")
         self.db.impacts.create_index("chunk_id")
         self.db.impacts.create_index("source")
+        self.db.plan_features.create_index([("source", 1), ("key", 1)])
         existing = {i["name"] for i in self.db.chunks.list_search_indexes()}
         if VECTOR_INDEX not in existing:
             fields = [{"type": "vector", "path": "embedding",

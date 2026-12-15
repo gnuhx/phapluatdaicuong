@@ -63,9 +63,10 @@ def test_conversations_delete_all_empties_the_collection():
 
 def test_delete_document_order_chunks_first_manifest_last():
     calls = []
-    MongoIngestWriter(*[Recorder(calls)] * 4).delete_document("a.txt")
+    MongoIngestWriter(*[Recorder(calls)] * 5).delete_document("a.txt")
     assert calls == [("delete_source", ("a.txt",)), ("delete_impacts", ("a.txt",)),
-                     ("forget_source", ("a.txt",)), ("delete_document", ("a.txt",)),
+                     ("delete_plan", ("a.txt",)), ("forget_source", ("a.txt",)),
+                     ("delete_document", ("a.txt",)),
                      ("delete_manifest", ("a.txt",))]
 
 
@@ -75,6 +76,8 @@ def test_delete_document_touches_every_collection_of_the_file():
     db.chunks.delete_many.assert_called_once_with({"metadata.source": "a.txt"})
     db.impacts.delete_many.assert_called_once_with({"source": "a.txt"})
     db.impact_runs.delete_one.assert_called_once_with({"_id": "a.txt"})
+    db.plan_features.delete_many.assert_called_once_with({"source": "a.txt"})
+    db.plan_runs.delete_one.assert_called_once_with({"_id": "a.txt"})
     db.group_pending.update_many.assert_called_once_with(
         {"sources": "a.txt"}, {"$pull": {"sources": "a.txt"}})
     db.documents.delete_one.assert_called_once_with({"_id": "a.txt"})

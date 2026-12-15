@@ -60,12 +60,15 @@ class FakeStores:
         self.suggestions, self.score = {}, 0.9
         self.doc_rows = {}  # documents collection, for list_documents()
         self.impact_rows, self.impact_runs = [], {}
+        self.plan_rows, self.plan_runs, self.geo_cache = [], {}, {}
         self.chunk_store = FakeChunkStore(self)
         self.catalog = FakeCatalog(self)
         self.taxonomy_repo = FakeTaxonomy(self)
         self.impact_store = FakeImpactStore(self)
         self.ingest_writer = FakeIngestWriter(self)
         self.conversations = None
+        self.plan_store = FakePlanStore(self)
+        self.geocode_cache = FakeGeocodeCache(self)
 
 
 class FakeChunkStore:
@@ -161,6 +164,50 @@ class FakeImpactStore:
         return [r for r in self.db.impact_rows if r["chunk_id"] in set(ids)]
 
 
+class FakePlanStore:
+    KEEP = ("geometry", "nguon", "dia_chi", "tra_theo", "ghep")
+
+    def __init__(self, db: FakeStores):
+        self.db = db
+
+    def save_plan(self, source, run, features):
+        old = {r["key"]: r for r in self.db.plan_rows if r["source"] == source}
+        rows = [{**f, **{k: old[f["key"]][k] for k in self.KEEP if k in old.get(f["key"], {})},
+                 "source": source} for f in features]
+        self.db.plan_rows = [r for r in self.db.plan_rows if r["source"] != source] + rows
+        keep = {k: v for k, v in (self.db.plan_runs.get(source) or {}).items() if k == "center"}
+        self.db.plan_runs[source] = {"source": source, **run, **keep}
+
+    def plan_run(self, source):
+        return self.db.plan_runs.get(source)
+
+    def plan_features(self, source):
+        return [dict(r) for r in self.db.plan_rows if r["source"] == source]
+
+    def set_geometry(self, source, key, geometry, nguon, extra=None):
+        for r in self.db.plan_rows:
+            if r["source"] == source and r["key"] == key:
+                r.update({"geometry": geometry, "nguon": nguon, **(extra or {})})
+
+    def update_run(self, source, fields):
+        self.db.plan_runs[source].update(fields)
+
+    def delete_plan(self, source):
+        self.db.plan_rows = [r for r in self.db.plan_rows if r["source"] != source]
+        self.db.plan_runs.pop(source, None)
+
+
+class FakeGeocodeCache:
+    def __init__(self, db: FakeStores):
+        self.db = db
+
+    def get(self, key):
+        return self.db.geo_cache.get(key)
+
+    def put(self, key, value):
+        self.db.geo_cache[key] = value
+
+
 class FakeIngestWriter:
     def __init__(self, db: FakeStores):
         self.db = db
@@ -178,6 +225,7 @@ class FakeIngestWriter:
         db.chunks = {i: c for i, c in db.chunks.items() if c.metadata.get("source") != source}
         db.impact_rows = [r for r in db.impact_rows if r["source"] != source]
         db.impact_runs.pop(source, None)
+        db.plan_store.delete_plan(source)
         db.pending = [p for p in db.pending if p[2] != source]
         for rows in (db.docs, db.doc_rows, db.suggestions, db.manifests):
             rows.pop(source, None)

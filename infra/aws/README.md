@@ -17,7 +17,7 @@ docker compose -f compose.yaml -f infra/docker-compose.prod.yml down
 Ước tính chi phí: t3.small khoảng 0,026 USD/giờ (khoảng 19 USD/tháng nếu chạy liên tục; tắt máy khi
 không dùng). Elastic IP miễn phí khi gắn vào máy đang chạy, tính phí khi máy tắt. S3 và CloudWatch vài cent.
 
-1. **SSM Parameter Store** (Systems Manager → Parameter Store → Create parameter), tạo 4 tham số (thêm `TAVILY_API_KEY` nếu muốn bật tra web):
+1. **SSM Parameter Store** (Systems Manager → Parameter Store → Create parameter), tạo 4 tham số (thêm `TAVILY_API_KEY` nếu muốn bật tra web, `VIETMAP_*` nếu muốn bật bản đồ):
    | Tên | Loại | Giá trị |
    |---|---|---|
    | `/phapluat/OPENAI_API_KEY` | SecureString | khoá OpenAI |
@@ -25,6 +25,8 @@ không dùng). Elastic IP miễn phí khi gắn vào máy đang chạy, tính ph
    | `/phapluat/MONGODB_DB` | String | tên database (giống `.env` ở máy bạn) |
    | `/phapluat/ADMIN_TOKEN` | SecureString | mã quản trị (xoá lịch sử, xoá tài liệu); bỏ qua thì ẩn các nút đó |
    | `/phapluat/TAVILY_API_KEY` | SecureString | khoá Tavily cho tool `web_search` (D-032); bỏ qua thì tool tắt, agent chỉ dùng kho |
+   | `/phapluat/VIETMAP_TILE_KEY` | SecureString | key bản đồ VietMap (D-035); key này **lộ ra trình duyệt**, phải giới hạn HTTP referer theo domain sslip/Elastic IP (xem README gốc) |
+   | `/phapluat/VIETMAP_SERVICES_KEY` | SecureString | key tra cứu VietMap (Search/Place), chỉ backend dùng; bỏ qua thì không tra được toạ độ |
 
    Có thể thêm tham số khác dạng `/phapluat/CHAT_MODEL`, `/phapluat/FUSION_RAG`...: mọi tham số dưới
    `/phapluat/` đều thành biến môi trường của container.
