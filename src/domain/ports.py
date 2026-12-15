@@ -6,6 +6,7 @@ Each store owns one group of collections; `Stores` bundles them like a DbContext
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -77,6 +78,47 @@ class ImpactStore(Protocol):
     def impacts(self, source: str) -> list[dict[str, Any]]: ...
 
     def impacts_for_chunks(self, ids: list[str]) -> list[dict[str, Any]]: ...
+
+
+class PlanStore(Protocol):
+    """Development map of a decision (Sprint 8): `plan_runs` (one row per file: hash, area,
+    counts) and `plan_features` (one row per zone / road / focus / place, with its geometry)."""
+
+    def save_plan(self, source: str, run: dict[str, Any],
+                  features: list[dict[str, Any]]) -> None:
+        """Replace the extracted items; keeps the geometry of items that keep their key."""
+        ...
+
+    def plan_run(self, source: str) -> dict[str, Any] | None: ...
+
+    def plan_features(self, source: str) -> list[dict[str, Any]]: ...
+
+    def set_geometry(self, source: str, key: str, geometry: dict[str, Any] | None,
+                     nguon: str, extra: dict[str, Any] | None = None) -> None: ...
+
+    def update_run(self, source: str, fields: dict[str, Any]) -> None: ...
+
+    def delete_plan(self, source: str) -> None: ...
+
+
+class GeocodeCache(Protocol):
+    """Place-name lookups already paid for (collection `geocode_cache`). A cached None means
+    "searched, nothing found": it is not searched again either."""
+
+    def get(self, key: str) -> dict[str, Any] | None: ...
+
+    def put(self, key: str, value: dict[str, Any]) -> None: ...
+
+
+class Geocoder(Protocol):
+    """Place name -> one point (VietMap Search v4 + Place v4, backend only).
+
+    `accept` sees the text of each hit, best first; the first accepted one is used. Returns
+    None when nothing was found; raises GeocodeError when the service refuses (bad key, quota)
+    or cannot be reached."""
+
+    def geocode(self, text: str, focus: tuple[float, float] | None = None,
+                accept: Callable[[str], bool] | None = None) -> dict[str, Any] | None: ...
 
 
 class IngestWriter(Protocol):
@@ -193,3 +235,5 @@ class Stores:
     impact_store: ImpactStore
     ingest_writer: IngestWriter
     conversations: ConversationStore | None = None
+    plan_store: PlanStore | None = None
+    geocode_cache: GeocodeCache | None = None

@@ -398,3 +398,106 @@ def test_web_step_lists_links_with_source_tags():
     assert "(https://bao.vn/b%20(x%29)" in text  # space and ")" cannot end the link early
     assert "đã cắt câu ra lệnh" in text
     assert "javascript:" not in text and "- Lạ ·" in text
+
+
+# ---- Sprint 8: map tab -------------------------------------------------------------------
+
+def map_doc(repo, monkeypatch, **keys):
+    """A planning decision with extracted map data; keys go into Settings."""
+    from src.application.ingestion.plan_map import run_plan_for_document
+    from tests.test_plan_map import CHUNKS, good_llm
+
+    common = importlib.import_module("app.common")
+    for c in CHUNKS:
+        repo.chunks[c.id] = c
+    repo.doc_rows = {"qd5400.pdf": {"so_hieu": "5400/QĐ-UBND", "ten": "QĐ 5400",
+                                    "loai_van_ban": "QUYẾT ĐỊNH", "so_chunk": len(CHUNKS)}}
+    repo.manifests["qd5400.pdf"] = {"sha256": "abc"}
+    repo.taxonomy["QUYẾT ĐỊNH"] = ["Cư dân hiện hữu"]
+    monkeypatch.setattr(common, "settings", Settings(_env_file=None, **keys))
+    return lambda: run_plan_for_document("qd5400.pdf", repo, good_llm())
+
+
+def map_tab(at):
+    return next((t for t in at.tabs if t.label == "🗺️ Bản đồ"), None)
+
+
+def test_map_runs_even_when_the_heatmap_cannot(ui, monkeypatch):
+    repo, _, _ = ui
+    map_doc(repo, monkeypatch, vietmap_tile_key="t")
+    repo.taxonomy.clear()  # groups not approved yet: no heatmap, the map still can run
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.switch_page("views/documents.py").run()
+    assert not at.exception
+    assert any(b.label == "🧮 Trích dữ liệu bản đồ (gọi LLM)" for b in at.button)
+
+
+def test_map_tab_hidden_without_tile_key(ui, monkeypatch):
+    repo, _, _ = ui
+    map_doc(repo, monkeypatch)()
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.switch_page("views/documents.py").run()
+    assert not at.exception and map_tab(at) is None
+    assert any("VIETMAP_TILE_KEY" in c.value for c in at.caption)  # says how to turn it on
+
+
+def test_map_tab_embeds_the_map_without_the_services_key(ui, monkeypatch):
+    repo, _, _ = ui
+    extract = map_doc(repo, monkeypatch, vietmap_tile_key="tile-PUBLIC",
+                      vietmap_services_key="services-SECRET")
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.switch_page("views/documents.py").run()
+    tab = map_tab(at)
+    assert tab is not None and not at.exception
+    assert any("Bước tiếp theo" in i.value for i in tab.info)  # no data yet: what to do next
+    assert any("bản đồ" in b.label for b in at.button)  # one click: heatmap + map
+    assert any("(heatmap 2 + bản đồ 1)" in c.value for c in at.caption)  # one summed estimate
+
+    extract()
+    at.run()
+    assert not at.exception
+    frames = [e for e in map_tab(at) if getattr(e, "type", None) == "iframe"]
+    assert len(frames) == 1
+    page = str(frames[0].proto)
+    assert "tile-PUBLIC" in page and "services-SECRET" not in page
+    hint = next(i.value for i in map_tab(at).info if "chưa có vị trí" in i.value)
+    assert "--geocode" in hint and "📍" not in hint  # never names the admin-only button
+    assert "geocode|qd5400.pdf" not in [b.key for b in at.button]  # admin only
+
+
+def test_admin_geocodes_from_the_map_tab(ui, monkeypatch):
+    repo, _, _ = ui
+    map_doc(repo, monkeypatch, vietmap_tile_key="t", vietmap_services_key="s",
+            admin_token="s3cret")()
+    from tests.test_plan_map import FakeGeocoder
+
+    map_view = importlib.import_module("app.map_view")
+    coder = FakeGeocoder({"phường Phan Thiết, tỉnh Lâm Đồng": {
+        "lat": 10.93, "lng": 108.1, "dia_chi": "Phường Phan Thiết"}})
+    monkeypatch.setattr(map_view, "geocoder", lambda settings: coder)
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.sidebar.text_input(key="admin_input").set_value("s3cret").run()
+    at.switch_page("views/documents.py").run()
+    at.button(key="geocode|qd5400.pdf").click().run()
+    assert not at.exception
+    assert any("Tìm được 1" in s.value for s in at.success)
+    assert sum(f.get("nguon") == "geocode" for f in repo.plan_rows) == 1
+
+
+def test_extraction_places_items_without_the_admin_code(ui, monkeypatch):
+    repo, _, _ = ui
+    map_doc(repo, monkeypatch, vietmap_tile_key="t", vietmap_services_key="s")
+    repo.taxonomy.clear()  # the map alone: one scripted LLM
+    from tests.test_plan_map import FakeGeocoder, good_llm
+
+    map_view = importlib.import_module("app.map_view")
+    coder = FakeGeocoder({"phường Phan Thiết, tỉnh Lâm Đồng": {
+        "lat": 10.93, "lng": 108.1, "dia_chi": "Phường Phan Thiết"}})
+    monkeypatch.setattr(map_view, "geocoder", lambda settings: coder)
+    monkeypatch.setattr("src.bootstrap.get_llm", lambda settings: good_llm())
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.switch_page("views/documents.py").run()
+    at.button(key="extract|qd5400.pdf").click().run()
+    assert not at.exception
+    assert any(f.get("nguon") == "geocode" for f in repo.plan_rows)
+    assert not any("chưa có vị trí nào" in i.value for i in map_tab(at).info)

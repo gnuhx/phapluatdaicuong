@@ -42,7 +42,7 @@ __all__ = [
     "chat_counter", "connect_stores", "document_service", "file_reader", "get_llm",
     "get_settings", "ingest", "ingest_deps", "local_service", "make_deps", "make_ocr",
     "make_tools", "mongo_stores", "prepare", "run_tool", "source_files", "splitter", "usage",
-    "import_from_web", "web_domains", "web_research",
+    "import_from_web", "web_domains", "web_research", "map_config", "geocoder",
 ]
 
 log = logging.getLogger(__name__)
@@ -58,14 +58,20 @@ def mongo_stores(ctx: MongoContext) -> Stores:
     from src.infrastructure.persistence.mongo.conversations import MongoConversationStore
     from src.infrastructure.persistence.mongo.impact_store import MongoImpactStore
     from src.infrastructure.persistence.mongo.ingest_writer import MongoIngestWriter
+    from src.infrastructure.persistence.mongo.plan_store import (
+        MongoGeocodeCache,
+        MongoPlanStore,
+    )
     from src.infrastructure.persistence.mongo.taxonomy import MongoTaxonomyRepository
 
     chunks, catalog = MongoChunkStore(ctx), MongoDocumentCatalog(ctx)
     impacts, taxonomy = MongoImpactStore(ctx), MongoTaxonomyRepository(ctx)
+    plans = MongoPlanStore(ctx)
     return Stores(chunk_store=chunks, catalog=catalog, taxonomy_repo=taxonomy,
                   impact_store=impacts,
-                  ingest_writer=MongoIngestWriter(chunks, catalog, impacts, taxonomy),
-                  conversations=MongoConversationStore(ctx))
+                  ingest_writer=MongoIngestWriter(chunks, catalog, impacts, taxonomy, plans),
+                  conversations=MongoConversationStore(ctx), plan_store=plans,
+                  geocode_cache=MongoGeocodeCache(ctx))
 
 
 def connect_stores(settings: Settings, ensure_indexes: bool = False) -> Stores:
@@ -183,6 +189,31 @@ def chart_service(stores: Stores) -> ChartService:
     from src.application.documents.charts import ChartService
 
     return ChartService(stores.impact_store, stores.chunk_store)
+
+
+# ---- map (VietMap, D-035) ------------------------------------------------------------------
+
+def _secret(value) -> str:
+    return value.get_secret_value().strip() if value is not None else ""
+
+
+def map_config(settings: Settings) -> dict[str, str] | None:
+    """What the browser may see: the tile key and the base style. None without a tile key
+    (then the map tab is hidden). The services key is deliberately not in here."""
+    tile = _secret(settings.vietmap_tile_key)
+    if not tile:
+        return None
+    return {"tile_key": tile, "style": settings.vietmap_style or "lm"}
+
+
+def geocoder(settings: Settings):
+    """Backend place search (VietMap Search v4 -> Place v4), or None without the services key."""
+    key = _secret(settings.vietmap_services_key)
+    if not key:
+        return None
+    from src.infrastructure.maps.vietmap import VietMapGeocoder
+
+    return VietMapGeocoder(key)
 
 
 # ---- agent ------------------------------------------------------------------------------

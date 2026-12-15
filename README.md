@@ -50,6 +50,32 @@ cp .env.example .env             # rồi điền OPENAI_API_KEY và MONGODB_URI
 
 Bản scan mất vài phút ở lần OCR đầu tiên, sau đó dùng cache trong `.cache/`.
 
+## Bản đồ định hướng phát triển (VietMap, tuỳ chọn)
+
+Tab **🗺️ Bản đồ** ở trang Tài liệu (cạnh heatmap của một quyết định quy hoạch) cần key VietMap.
+Không có key thì tab ẩn, app chạy như cũ. VietMap phân 2 loại key, đặt cả hai trong `.env`
+(trên EC2: SSM `/phapluat/VIETMAP_TILE_KEY`, `/phapluat/VIETMAP_SERVICES_KEY`):
+
+| Biến | Dùng ở đâu | Lộ ra trình duyệt? |
+|---|---|---|
+| `VIETMAP_TILE_KEY` | nền bản đồ (`style.json`, tile) | **Có**, bắt buộc: thư viện bản đồ chạy trong trình duyệt |
+| `VIETMAP_SERVICES_KEY` | tra địa danh (Search v4 → Place v4), chỉ backend gọi | **Không bao giờ** (có test kiểm) |
+
+Vì key bản đồ nằm trong trang, phải khoá nó trên https://maps.vietmap.vn → **Manage API Key**:
+
+1. Chọn key bản đồ → giới hạn theo **HTTP referer**: thêm domain của app (vd
+   `https://13-229-10-20.sslip.io/*` hoặc tên miền của bạn) và `http://localhost:8501/*` để chạy máy nhà.
+   Người khác chép key sang trang của họ sẽ bị VietMap từ chối (401/403).
+2. Đặt **rate limit theo IP** cho key bản đồ (vd vài trăm request/phút/IP) để một máy không đốt hết quota.
+3. Key tra cứu: không cần referer (gọi từ server), nhưng nên giới hạn theo IP của EC2 (Elastic IP) nếu
+   VietMap cho phép, và đặt hạn mức theo ngày.
+
+Tạo bản đồ: trang Tài liệu → chọn quyết định → tab 📊 Biểu đồ → nút trích (một lần bấm ra cả heatmap
+lẫn dữ liệu bản đồ), hoặc `scripts/extract_impacts.py qd5400.pdf --map`. App tự tra vị trí gần đúng ngay sau
+khi trích; đã trích rồi thì tra lại bằng `scripts/extract_impacts.py qd5400.pdf --geocode` (không gọi LLM).
+Nếu VietMap báo 423, `VIETMAP_SERVICES_KEY` đang là key bản đồ hoặc đã hết quota. Vị trí lấy theo địa danh là
+**ước lượng**; ranh giới thật phải số hoá từ bản vẽ quy hoạch (QGIS → GeoJSON) rồi nạp ở tab 🗺️ Bản đồ.
+
 ## Tài liệu
 
 - Luật làm việc: `CLAUDE.md` · Quyết định kỹ thuật: `DECISIONS.md`

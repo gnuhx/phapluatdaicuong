@@ -63,3 +63,4 @@ Card luôn nằm yên trong list sprint của nó. KHÔNG chuyển card sang "�
 6. Commit chỉ sau khi người dùng review (`feat(sprintN): <tên card>`)
 7. Hết sprint: không chuyển card nào; DỪNG, tóm tắt và chờ người dùng review
 - docs/design/heatmap-tac-dong.html: chuẩn heatmap + schema impacts (dữ liệu trong file là minh hoạ, KHÔNG dùng làm dữ liệu thật)
+- docs/design/quy-hoach-vietmap.html: chuẩn tab Bản đồ (VietMap, Sprint 8); phân khu/đường/trọng tâm trong file là minh hoạ

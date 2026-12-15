@@ -5,7 +5,7 @@ deleted (no orphans), then the document row, and the manifest LAST. If anything 
 the manifest still holds the old hash, so the next run indexes the file again.
 
 Deleting goes the same way round (D-030): chunks first, so search and get_section stop
-finding the file at once; then impacts, the waiting groups' sources, the document row, and
+finding the file at once; then impacts, map data, the waiting groups' sources, the document row, and
 the manifest LAST. A failure midway leaves the file listed, so deleting again finishes it;
 every step is a no-op when there is nothing left.
 """
@@ -39,15 +39,20 @@ class ImpactWriter(Protocol):
     def delete_impacts(self, source: str) -> None: ...
 
 
+class PlanWriter(Protocol):
+    def delete_plan(self, source: str) -> None: ...
+
+
 class PendingWriter(Protocol):
     def forget_source(self, source: str) -> None: ...
 
 
 class MongoIngestWriter:
     def __init__(self, chunks: ChunkWriter, catalog: CatalogWriter,
-                 impacts: ImpactWriter, taxonomy: PendingWriter):
+                 impacts: ImpactWriter, taxonomy: PendingWriter,
+                 plans: PlanWriter | None = None):
         self.chunks, self.catalog = chunks, catalog
-        self.impacts, self.taxonomy = impacts, taxonomy
+        self.impacts, self.taxonomy, self.plans = impacts, taxonomy, plans
 
     def replace_document(self, doc: PreparedDocument, vectors: list[list[float]],
                          manifest: dict[str, Any]) -> None:
@@ -59,6 +64,8 @@ class MongoIngestWriter:
     def delete_document(self, source: str) -> None:
         self.chunks.delete_source(source)  # first: nothing can be found or cited any more
         self.impacts.delete_impacts(source)
+        if self.plans is not None:
+            self.plans.delete_plan(source)
         self.taxonomy.forget_source(source)
         self.catalog.delete_document(source)
         self.catalog.delete_manifest(source)  # last: see module docstring

@@ -25,11 +25,20 @@ from app.common import (
     prefill,
     settings,
 )
+from app.map_view import auto_geocode, map_section, map_tab_wanted
 from src.application.documents.deletion import delete_document
 from src.application.ingestion.impacts import run_for_document
+from src.application.ingestion.plan_map import is_plan_document, run_plan_for_document
 from src.application.ingestion.review_graph import build_ingest_graph
 from src.application.research.presenter import suggestion_tiers, toc_groups
-from src.bootstrap import chat_counter, get_llm, import_from_web, make_deps, prepare
+from src.bootstrap import (
+    chat_counter,
+    get_llm,
+    import_from_web,
+    make_deps,
+    map_config,
+    prepare,
+)
 from src.domain.errors import DocumentError, MissingConfig
 from src.domain.models import SUPPORTED
 from src.domain.text import strip_breadcrumb
@@ -86,11 +95,16 @@ def browse() -> None:
     if st.session_state.get("doc_to_delete") and is_admin():
         confirm_delete_doc(st.session_state.doc_to_delete)
 
-    toc_tab, chart_tab = st.tabs(["📑 Mục lục & câu gợi ý", "📊 Biểu đồ"])
-    with chart_tab:
+    labels = ["📑 Mục lục & câu gợi ý", "📊 Biểu đồ"]
+    with_map = map_tab_wanted(is_plan_document(doc))
+    tabs = st.tabs([*labels, "🗺️ Bản đồ"] if with_map else labels)
+    with tabs[1]:
         charts(source, doc)
-    with toc_tab:
+    with tabs[0]:
         toc_and_suggestions(source, doc, van_ban)
+    if with_map:
+        with tabs[2]:
+            map_section(source)
 
 
 def document_table(docs: list[dict]) -> list[dict]:
@@ -190,32 +204,69 @@ def charts(source: str, doc: dict) -> None:
     extract(source, doc, bool(run))
 
 
+NO_COST = {"batches": 0, "input_tokens": 0, "output_tokens": 0}
+
+
 def extract(source: str, doc: dict, has_run: bool) -> None:
-    """Costs money: show the token estimate first, run only on click."""
+    """Costs money: show the token estimate first, run only on click.
+
+    A planning decision gets its map data from the same click (Sprint 8): the estimate is the
+    sum of both runs. The map needs no approved groups, so it can run when the heatmap cannot."""
+    stores = get_stores()
+    counter = chat_counter(settings.chat_model)
+    with_map = is_plan_document(doc) and stores.plan_store is not None
+    with_heat = True
     try:
-        cost = run_for_document(source, get_stores(), None, estimate_only=True,
-                                counter=chat_counter(settings.chat_model))
+        cost = run_for_document(source, stores, None, estimate_only=True, counter=counter)
     except ValueError as exc:
         st.info(str(exc))
+        with_heat, cost = False, NO_COST
+    if not with_heat and not with_map:
         return
-    label = "🔁 Trích lại tác động" if has_run else "🧮 Trích tác động (gọi LLM một lần)"
-    rough = " (ước tính thô, ~3 ký tự/token)" if cost.get("rough") else ""
-    tokens_in, tokens_out = (f"{cost[k]:,}".replace(",", ".")
+    map_cost = (run_plan_for_document(source, stores, None, estimate_only=True, counter=counter)
+                if with_map else NO_COST)
+    has_map = with_map and stores.plan_store.plan_run(source) is not None
+    redo = has_run if with_heat else has_map
+    if not with_map:  # laws, handbooks: the heatmap alone, as before Sprint 8
+        label = "🔁 Trích lại tác động" if redo else "🧮 Trích tác động (gọi LLM một lần)"
+    else:
+        what = "tác động + dữ liệu bản đồ" if with_heat else "dữ liệu bản đồ"
+        label = f"🔁 Trích lại {what}" if redo else f"🧮 Trích {what} (gọi LLM)"
+    rough = (" (ước tính thô, ~3 ký tự/token)" if cost.get("rough") or map_cost.get("rough")
+             else "")
+    tokens_in, tokens_out = (f"{cost[k] + map_cost[k]:,}".replace(",", ".")
                              for k in ("input_tokens", "output_tokens"))
-    st.caption(f"Ước tính{rough}: {cost['batches']} lần gọi · ~{tokens_in} token vào · "
+    calls = cost["batches"] + map_cost["batches"]
+    split = (f" (heatmap {cost['batches']} + bản đồ {map_cost['batches']})"
+             if with_map and with_heat else "")
+    st.caption(f"Ước tính{rough}: {calls} lần gọi{split} · ~{tokens_in} token vào · "
                f"~{tokens_out} token ra ({settings.chat_model}). File không đổi thì không "
                "trích lại.")
+    if with_map and map_config(settings) is None:
+        st.caption("🗺️ Đặt `VIETMAP_TILE_KEY` trong `.env` để xem dữ liệu bản đồ ở tab Bản đồ.")
     if st.button(label, key=f"extract|{source}"):
+        result: dict = {}
         try:
-            with st.spinner("Đang trích tác động theo từng Điều…"):
-                result = run_for_document(source, get_stores(), get_llm(settings), force=has_run,
-                                          counter=chat_counter(settings.chat_model))
+            llm = get_llm(settings)
+            if with_heat:
+                with st.spinner("Đang trích tác động theo từng Điều…"):
+                    result = run_for_document(source, stores, llm, force=has_run,
+                                              counter=counter)
+            if with_map:
+                with st.spinner("Đang trích phân khu, tuyến đường, trọng tâm…"):
+                    plan = run_plan_for_document(source, stores, llm, force=has_map,
+                                                 counter=counter)
+                st.session_state[f"plan_failed|{source}"] = plan.get("failed_batches") or 0
+                auto_geocode(source)
         except (MissingConfig, ValueError) as exc:
             st.error(str(exc))
             return
         if result.get("unknown_groups"):
             st.warning("Nhóm lạ đã vào hàng chờ duyệt: " + ", ".join(result["unknown_groups"]))
         st.rerun()
+    if failed := st.session_state.get(f"plan_failed|{source}"):
+        st.warning(f"{failed} lần gọi LLM cho bản đồ bị lỗi: dữ liệu bản đồ còn thiếu, hãy "
+                   "chạy lại.")
 
 
 # ---- upload: ingest with 3 human checkpoints ----------------------------------------

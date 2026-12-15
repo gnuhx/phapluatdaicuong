@@ -47,3 +47,7 @@ Status: `Todo`, `InProgress`, `Blocked` (chờ người dùng), `Review` (xong c
 | S5-04 | InProgress | [Kịch bản demo 7 bước + video dự phòng](InProgress_Demo_DemoScript_S5-04_KichBan7BuocVaVideo.md) |
 | S5-05 | Review | [Ôn vấn đáp + tài liệu kiến trúc](Review_Docs_VanDap_S5-05_OnVanDapVaKienTruc.md) |
 | S5-06 | Review | [CI/CD: push lên main → test → tự deploy EC2](Review_Infra_CiCd_S5-06_GithubActionsAutoDeploy.md) |
+| S8-01 | Review | [VietMap: tách key bản đồ và key tra cứu](Review_Config_VietMapKeys_S8-01_TachKeyBanDoVaKeyTraCuu.md) |
+| S8-02 | Review | [Trích phân khu, tuyến đường, trọng tâm, giai đoạn](Review_Ingestion_PlanExtract_S8-02_TrichPhanKhuTuyenDuongTrongTam.md) |
+| S8-03 | Review | [Tra địa danh qua VietMap + nạp GeoJSON số hoá](Review_Maps_Geocode_S8-03_TraDiaDanhVaNapGeoJson.md) |
+| S8-04 | Blocked | [Tab Bản đồ cạnh heatmap](Blocked_App_MapTab_S8-04_TabBanDoCanhHeatmap.md) |
