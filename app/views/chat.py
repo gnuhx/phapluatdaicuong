@@ -10,19 +10,41 @@ import streamlit as st
 from app import render
 from app.common import (
     ask,
+    ask_as,
     get_agent,
     get_charts,
     get_store,
     get_stores,
     options,
     page_header,
+    pick_persona,
     settings,
 )
+from src.application.research.personas import DEFAULT, PERSONAS, persona
 from src.application.research.presenter import meta_line, suggestion_tiers
 from src.application.research.session import ChatTurn
 from src.domain.errors import MissingConfig
 
 WELCOME_SUGGESTIONS = 6
+
+
+def persona_picker() -> None:
+    """Who the answer is for. Applies to the next question; earlier answers keep their role."""
+    # The key holds the current role: a change made elsewhere (ask_as) redraws the picker right.
+    key = f"vai_pick|{st.session_state.vai}"
+    st.pills("Trả lời cho", list(PERSONAS), default=st.session_state.vai, key=key,
+             format_func=lambda k: PERSONAS[k].label, on_change=pick_persona, args=(key,))
+    st.caption(persona(st.session_state.vai).mo_ta)
+
+
+def other_roles(question: str, vai: str | None) -> None:
+    """Under the last answer: the same question for another role, to compare."""
+    with st.popover("🎭 Hỏi lại câu này với vai khác"):
+        st.caption("Agent trả lời lại từ đầu (tốn thêm token).")
+        for k, p in PERSONAS.items():
+            if k != (vai or DEFAULT):
+                st.button(p.label, key=f"ask_as|{k}", on_click=ask_as, args=(question, k),
+                          width="stretch")
 
 
 def welcome() -> None:
@@ -37,6 +59,11 @@ def welcome() -> None:
         st.page_link("views/documents.py", label="Mở trang Tài liệu", icon="📂")
         return
     st.markdown("Chọn một câu gợi ý hoặc gõ câu hỏi ở ô bên dưới.")
+    if samples := persona(st.session_state.vai).cau_hoi:
+        for i, q in enumerate(samples):
+            st.button(q, key=f"sample|{st.session_state.vai}|{i}", on_click=ask, args=(q,),
+                      width="stretch")
+        return
     # Mix tiers and documents, stable within a session so buttons do not jump around.
     rng = random.Random(st.session_state.setdefault("welcome_seed", random.random()))
     tiers = suggestion_tiers(pool)
@@ -70,8 +97,9 @@ def run(question: str) -> None:
     if st.session_state.thread_id is None:
         st.session_state.thread_id = uuid.uuid4().hex
     opts = options()
+    st.session_state.web_once = False  # the button turns the web on for one question only
     try:
-        graph = get_agent(opts.mode, opts.fusion, opts.k)
+        graph = get_agent(opts.mode, opts.fusion, opts.k, opts.web)
     except MissingConfig as exc:
         st.error(f"{exc} Điền theo .env.example rồi chạy lại.")
         return
@@ -92,7 +120,8 @@ def run(question: str) -> None:
                     draw(ev.to_dict())
             meta = turn.message["meta"]
             failed = turn.message["answer"] is None
-            status.update(label=f"Quá trình suy luận · {meta_line(meta)}",
+            who = "" if opts.vai == DEFAULT else f"{persona(opts.vai).label} · "
+            status.update(label=f"{who}Quá trình suy luận · {meta_line(meta)}",
                           state="error" if failed else "complete", expanded=False)
     st.session_state.session_tokens += meta["tok"]
     st.rerun()  # redraw from the database: sidebar history, buttons with stable keys
@@ -106,6 +135,7 @@ if store is None:
              "MONGODB_URI vào .env rồi chạy lại; trang 📂 Tài liệu vẫn xem trước chunk được.")
     st.stop()
 
+persona_picker()
 conversation = store.get(st.session_state.thread_id) if st.session_state.thread_id else None
 messages = (conversation or {}).get("messages", [])
 if conversation:
@@ -119,7 +149,12 @@ for i, msg in enumerate(messages):
             st.markdown(msg["text"])
         else:
             asked = messages[i - 1].get("text") if i and messages[i - 1]["role"] == "user" else None
+            role = (msg.get("meta") or {}).get("vai")
+            if role and role != DEFAULT:
+                st.caption(f"Trả lời cho vai **{persona(role).label}**")
             render.assistant_message(msg, key=f"{st.session_state.thread_id}|{i}", question=asked)
+            if asked and i == len(messages) - 1:
+                other_roles(asked, role)
 
 question = composer_draft()
 typed = st.chat_input("Nhập câu hỏi về văn bản pháp luật…")

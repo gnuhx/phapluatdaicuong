@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import re
 from typing import Any
+from urllib.parse import urlencode
 
 import streamlit as st
 
-from app.common import DOCS_PAGE, ask, chunks_by_id, is_admin
+from app.common import DOCS_PAGE, ask, ask_web, chunks_by_id, is_admin, web_enabled
 from src.application.research.presenter import PHASES, STEP_ICONS, cite_label, meta_line, phase_of
 from src.domain.contracts import WEB_NOTICE
 from src.domain.text import strip_breadcrumb
@@ -103,6 +104,7 @@ def warnings(items: list[str]) -> None:
             st.markdown(_bullets(items))
 
 
+WEB_ASK = "Tìm trên internet: "  # the system prompt knows this request (rule 6)
 WEB_CSS = """<style>
 [class*="st-key-web_"] { border-style: dashed !important; border-color: #1c83e1 !important; }
 </style>"""
@@ -147,6 +149,19 @@ def web_block(items: list[dict[str, Any]], key: str, question: str | None = None
                     st.switch_page(DOCS_PAGE)
 
 
+def outside_search(question: str, key: str, has_web: bool) -> None:
+    """Under "Cần thêm nguồn": offer to look outside the store, or say why the app cannot."""
+    question = question.removeprefix(WEB_ASK)
+    if web_enabled():
+        label = "🌐 Tìm thêm trên internet" if has_web else "🌐 Tìm phần còn thiếu trên internet"
+        st.button(label, key=f"{key}|web_ask", on_click=ask_web, args=(WEB_ASK + question,))
+        return
+    st.caption("🌐 App chưa tìm được trên internet (cần `TAVILY_API_KEY` "
+               "trong `.env`).")
+    st.link_button("🔎 Tự tìm trên Google", "https://www.google.com/search?"
+                   + urlencode({"q": question[:300]}))
+
+
 def answer(ans: dict[str, Any] | None, key: str, question: str | None = None) -> None:
     """Three blocks (empty ones hidden) + citations + disclaimer + follow-up buttons."""
     if not ans:
@@ -176,6 +191,8 @@ def answer(ans: dict[str, Any] | None, key: str, question: str | None = None) ->
             text += "\n\n📄 Văn bản nghi là còn thiếu trong kho: **" + \
                 "; ".join(ans["van_ban_thieu"]) + "**"
         st.warning(text)
+        if question:
+            outside_search(question, key, bool(ans.get("tu_web")))
 
     if citations:
         st.markdown("**Căn cứ**")

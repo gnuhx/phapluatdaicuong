@@ -233,7 +233,7 @@ def run_tool(fn: Callable[[], Any]) -> str:
 
 
 def agent_tools(settings: Settings, stores: Stores | None = None,
-                k: int | None = None, fusion: bool = False) -> list[BaseTool]:
+                k: int | None = None, fusion: bool = False, web: bool = True) -> list[BaseTool]:
     if settings.mcp_url:
         from src.infrastructure.tools.mcp_client import load_tools
 
@@ -244,11 +244,11 @@ def agent_tools(settings: Settings, stores: Stores | None = None,
         tools = [t for t in found if t.name in READ_TOOLS]
     else:
         tools = make_tools(local_service(settings, stores, k, fusion))
-    web = web_research(settings)
-    if web is not None:
+    research = web_research(settings) if web else None
+    if research is not None:
         from src.infrastructure.tools.langchain_tools import make_web_tool
 
-        tools.append(make_web_tool(web))
+        tools.append(make_web_tool(research))
     return tools
 
 
@@ -283,12 +283,12 @@ def web_research(settings: Settings) -> WebResearch | None:
 
 def build_agent(settings: Settings, mode: str = "single", fusion: bool = False,
                 k: int | None = None, stores: Stores | None = None,
-                checkpointer: BaseCheckpointSaver | None = None):
-    """Raises MissingConfig if .env is incomplete."""
+                checkpointer: BaseCheckpointSaver | None = None, web: bool = True):
+    """Raises MissingConfig if .env is incomplete. `web`: offer web_search (needs its key)."""
     from src.application.research.multi_agent import build_multi_agent
     from src.application.research.single_agent import build_researcher
 
     stores = stores or connect_stores(settings)  # verify reads chunks directly
-    tools = agent_tools(settings, stores, k, fusion)
+    tools = agent_tools(settings, stores, k, fusion, web)
     build = build_multi_agent if mode == "multi" else build_researcher
     return build(get_llm(settings), tools, stores.chunk_store, checkpointer)

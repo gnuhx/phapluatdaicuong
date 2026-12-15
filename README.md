@@ -43,6 +43,7 @@ cp .env.example .env             # rồi điền OPENAI_API_KEY và MONGODB_URI
 .venv/bin/streamlit run app/streamlit_app.py     # giao diện: Chat · Tài liệu · Chunk inspector
 .venv/bin/python -m mcp_server.server            # MCP server (Bonus B), cổng 8000
 .venv/bin/python scripts/ask.py --mode multi --fusion "Bị bắt OT quá nhiều thì sao?"
+.venv/bin/python scripts/ask.py --vai ke_toan "Lương thử việc ở công ty so với luật?"   # trả lời cho một vai (D-036)
 .venv/bin/python scripts/ask.py "câu hỏi"        # hỏi agent, xem từng bước Thought/Action/Observation
 .venv/bin/python scripts/run_queries.py --dry-run   # bộ câu hỏi thử: liệt kê + ước tính chi phí
 .venv/bin/pytest -q && .venv/bin/ruff check .    # kiểm tra

@@ -37,6 +37,7 @@ def test_turn_streams_events_and_saves_question_answer_steps(repo):  # noqa: F81
     assert bot["steps"][-1]["type"] == "answer" and bot["steps"][-1]["data"] == {}
     # 2 agent calls + 1 structured answer; 1 tool call; tokens 50 + 50 + 100
     assert bot["meta"] | {"secs": 0} == {"mode": "single", "fusion": False, "k": 7,
+                                         "web": False, "vai": "chung",
                                          "llm": 3, "tool": 1, "tok": 200, "secs": 0}
 
 

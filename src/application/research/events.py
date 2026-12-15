@@ -16,6 +16,7 @@ from typing import Any, Literal
 from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.errors import GraphRecursionError
 
+from src.application.research.gaps import LABELS
 from src.application.research.single_agent import new_turn
 
 EventType = Literal["thought", "tool_call", "tool_result", "web", "verify", "handoff",
@@ -37,11 +38,11 @@ class AgentEvent:
 
 
 def stream_events(graph, question: str, config: dict | None = None,
-                  history: list | None = None) -> Iterator[AgentEvent]:
+                  history: list | None = None, vai: str | None = None) -> Iterator[AgentEvent]:
     config = {"recursion_limit": RECURSION_LIMIT, **(config or {})}
     start = time.perf_counter()
     try:
-        turn = new_turn(question, history)
+        turn = new_turn(question, history, vai)
         for update in graph.stream(turn, config, stream_mode="updates"):
             now = time.perf_counter()
             ms, start = int((now - start) * 1000), now
@@ -80,6 +81,10 @@ def _events(node: str, out: dict[str, Any], ms: int) -> Iterator[AgentEvent]:
     elif node == "notes":
         notes = out.get("notes") or {}
         usage = out.get("usage") or {}
+        if out.get("hint"):
+            yield AgentEvent("thought", "researcher", _look_again(out),
+                             tokens=usage.get("total_tokens", 0), ms=ms)
+            return
         yield AgentEvent("handoff", node, f"Researcher bàn giao cho Writer: "
                                           f"{len(notes.get('findings', []))} phát hiện, "
                                           f"{len(notes.get('gaps', []))} chỗ thiếu nguồn.",
@@ -105,9 +110,15 @@ def _events(node: str, out: dict[str, Any], ms: int) -> Iterator[AgentEvent]:
                              + (f", {len(warn)} cảnh báo." if warn else "."),
                              data={"warnings": warn}, ms=ms)
             yield AgentEvent("answer", node, answer.get("tom_tat", ""), data=answer)
+        elif out.get("hint"):
+            yield AgentEvent("verify", node, _look_again(out), ms=ms)
         else:
             yield AgentEvent("verify", node, "Trích dẫn không hợp lệ, viết lại câu trả lời.",
                              data={"feedback": out.get("feedback")}, ms=ms)
+
+
+def _look_again(out: dict[str, Any]) -> str:
+    return f"Còn thiếu nguồn, quay lại {LABELS[out['asked'][-1]]} trước khi trả lời."
 
 
 def _text(content: Any) -> str:
