@@ -22,6 +22,8 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 
+from src.application.research.gaps import next_step
+from src.application.research.personas import answer_note, research_note
 from src.application.research.prompts import (
     NOTES_PROMPT,
     SYSTEM_PROMPT,
@@ -48,10 +50,12 @@ def build_multi_agent(llm: BaseChatModel, tools: list[BaseTool], chunks: ChunkSt
                       checkpointer: BaseCheckpointSaver | None = None):
     model = llm.bind_tools(tools)
     note_taker = llm.with_structured_output(ResearchNotes, include_raw=True)
+    tool_names = {t.name for t in tools}
     writer_model = llm.with_structured_output(AnswerDraft, include_raw=True)
 
     def researcher(state: MultiState) -> dict:
-        return {"messages": [model.invoke([SystemMessage(SYSTEM_PROMPT), *state["messages"]])]}
+        system = SYSTEM_PROMPT + research_note(state.get("vai")) + (state.get("hint") or "")
+        return {"messages": [model.invoke([SystemMessage(system), *state["messages"]])]}
 
     def notes(state: MultiState) -> dict:
         messages = without_pending_calls(state["messages"])
@@ -59,7 +63,9 @@ def build_multi_agent(llm: BaseChatModel, tools: list[BaseTool], chunks: ChunkSt
                                  HumanMessage(NOTES_PROMPT)])
         parsed = out["parsed"] or ResearchNotes(findings=[], gaps=["Researcher không tổng "
                                                                    "hợp được ghi chú."])
-        return {"notes": parsed.model_dump(), "usage": _usage(out)}
+        more = next_step(state["messages"], [*parsed.gaps, *parsed.van_ban_thieu], tool_names,
+                         state.get("asked"))
+        return {"notes": parsed.model_dump(), "usage": _usage(out), "hint": None, **more}
 
     def writer(state: MultiState) -> dict:
         question = _question(state["messages"])
@@ -67,7 +73,8 @@ def build_multi_agent(llm: BaseChatModel, tools: list[BaseTool], chunks: ChunkSt
         prompt = f"Câu hỏi của người dùng: {question}\n\nResearchNotes:\n{brief}"
         if state.get("feedback"):
             prompt += "\n\n" + state["feedback"]
-        out = writer_model.invoke([SystemMessage(WRITER_PROMPT), HumanMessage(prompt)])
+        system = WRITER_PROMPT + answer_note(state.get("vai"))
+        out = writer_model.invoke([SystemMessage(system), HumanMessage(prompt)])
         draft = out["parsed"] or AnswerDraft(
             tom_tat="Không tạo được câu trả lời.", theo_van_ban=[], nhan_dinh=[],
             can_them_nguon=list(state["notes"].get("gaps", [])),
@@ -96,7 +103,9 @@ def build_multi_agent(llm: BaseChatModel, tools: list[BaseTool], chunks: ChunkSt
     graph.add_edge(START, "researcher")
     graph.add_conditional_edges("researcher", route_after_agent("notes"), ["tools", "notes"])
     graph.add_edge("tools", "researcher")
-    graph.add_edge("notes", "writer")
+    # A missing source nobody looked for yet goes back to the Researcher, not to the Writer.
+    graph.add_conditional_edges("notes", lambda s: "researcher" if s.get("hint") else "writer",
+                                ["researcher", "writer"])
     graph.add_edge("writer", "verify")
     graph.add_conditional_edges("verify", lambda s: END if s.get("answer") else "writer",
                                 ["writer", END])

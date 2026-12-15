@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import re
 from difflib import SequenceMatcher
+from itertools import zip_longest
 from typing import Any
 
 from src.application.documents.fusion import FusionRetriever
 from src.domain.errors import DocumentError
-from src.domain.models import Chunk
+from src.domain.models import Chunk, SearchHit
 from src.domain.ports import ChunkStore, DocumentCatalog, Embedder
 from src.domain.text import excerpt, fold, strip_breadcrumb
 
@@ -80,7 +81,8 @@ class DocumentService:
     def search_documents(self, query: str, so_hieu: str | None = None,
                          loai_van_ban: str | None = None, linh_vuc: str | None = None,
                          k: int | None = None) -> list[dict[str, Any]] | dict[str, Any]:
-        """Semantic search, optionally restricted to one document, type or field.
+        """Semantic search. `so_hieu` restricts to one document; type and field are the model's
+        guesses, so they only move matching passages up and never hide a better one.
 
         Plain mode returns the list of hits. Fusion mode returns
         {"bien_the": [rewritten queries], "ket_qua": [hits]} so the UI can show the variants.
@@ -88,19 +90,18 @@ class DocumentService:
         if not query.strip():
             raise DocumentError("Câu tìm kiếm đang trống.")
         filters: dict[str, Any] = {}
+        guess: dict[str, Any] = {}
         if so_hieu:
             # One document named: type and field filters are redundant and often guessed
             # wrong by the model ("LUẬT" for a "BỘ LUẬT"), so they are ignored.
             filters["source"] = self.resolve(so_hieu)["file"]
         else:
             if loai_van_ban:
-                filters["loai_van_ban"] = loai_van_ban.upper()
+                guess["loai_van_ban"] = loai_van_ban.upper()
             if linh_vuc:
-                filters["linh_vuc"] = linh_vuc.lower()
+                guess["linh_vuc"] = linh_vuc.lower()
         k = max(1, min(int(k or self.default_k), 10))
-        variants, hits, best = self._search(query, k, filters or None)
-        if not hits and filters and not so_hieu:
-            variants, hits, best = self._search(query, k, None)  # a wrong guess must not hide all
+        variants, hits, best = self._search(query, k, filters or None, guess)
         exact = self._exact_articles(query, filters.get("source"))
         notes: dict[str, Any] = {}
         if not exact and best < self.weak_score:
@@ -118,12 +119,16 @@ class DocumentService:
             return found
         return {"bien_the": variants, "ket_qua": found, **notes}
 
-    def _search(self, query: str, k: int, filters: dict[str, Any] | None):
+    def _search(self, query: str, k: int, filters: dict[str, Any] | None,
+                guess: dict[str, Any]):
         """(variants, hits, best cosine score)."""
         if self.fusion is not None:
             result = self.fusion.search(query, k, filters)
             return result.variants, result.hits, result.best
-        hits = self.chunks.search(self.embedder.embed([query])[0], k, filters)
+        vector = self.embedder.embed([query])[0]
+        hits = self.chunks.search(vector, k, filters)
+        if guess:
+            hits = _blend(self.chunks.search(vector, k, guess), hits, k)
         return [], hits, max((h.score for h in hits), default=0.0)
 
     def _exact_articles(self, query: str, source: str | None) -> list[dict[str, Any]]:
@@ -240,6 +245,20 @@ def parse_path(path: str) -> tuple[list[str], str | None]:
     if m := re.search(r"(?:điểm|diem)\s+([a-zđ])\b", text):
         point = m.group(1)
     return labels, point
+
+
+def _blend(narrow: list[SearchHit], wide: list[SearchHit], k: int) -> list[SearchHit]:
+    """Hits inside the guessed type/field + hits from the whole store. The guess leads when it
+    holds the best passage; otherwise the two lists alternate. A document whose field was never
+    filled in (None matches no filter) is therefore still found."""
+    if narrow and wide and narrow[0].score < wide[0].score:
+        mixed = [h for pair in zip_longest(wide, narrow) for h in pair if h]
+    else:
+        mixed = narrow + wide
+    first: dict[str, SearchHit] = {}
+    for h in mixed:
+        first.setdefault(h.chunk.id, h)
+    return list(first.values())[:k]
 
 
 def _has_point(path: list[str], point: str) -> bool:

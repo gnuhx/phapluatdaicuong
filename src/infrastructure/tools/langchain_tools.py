@@ -66,9 +66,10 @@ def make_tools(service: DocumentLookup) -> list[BaseTool]:
         - query: câu cần tìm, viết đầy đủ bằng tiếng Việt, vd "số ngày nghỉ lễ tết hằng năm".
         - so_hieu: chỉ tìm trong một văn bản. Nhận số hiệu ("45/2019/QH14"), tên file
           ("employee_handbook.pdf") hoặc tên gần đúng ("so tay nhan vien", "quy hoach mui ne").
-        - loai_van_ban: lọc theo loại: "BỘ LUẬT", "LUẬT", "NGHỊ ĐỊNH", "THÔNG TƯ",
-          "QUYẾT ĐỊNH", "KHÁC" (tài liệu nội bộ công ty).
-        - linh_vuc: lọc theo lĩnh vực, vd "lao động", "hình sự", "quy hoạch".
+        - loai_van_ban: ưu tiên một loại, không chắc thì bỏ trống: "BỘ LUẬT", "LUẬT",
+          "NGHỊ ĐỊNH", "THÔNG TƯ", "QUYẾT ĐỊNH", "KHÁC" (tài liệu nội bộ công ty).
+        - linh_vuc: ưu tiên một lĩnh vực, không chắc thì bỏ trống, vd "lao động", "hình sự",
+          "quy hoạch".
         - k: số đoạn muốn lấy, 1 đến 10. Bỏ trống để dùng mặc định do người dùng chọn.
         """
         return run_tool(lambda: service.search_documents(query, so_hieu, loai_van_ban, linh_vuc, k))

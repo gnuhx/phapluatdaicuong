@@ -14,11 +14,10 @@ from app.charts import impact_section, land_use_section
 from app.common import (
     CHAT_PAGE,
     ask,
-    chunks_by_id,
+    ask_delete_doc,
     documents,
     get_charts,
     get_service,
-    get_source_files,
     get_stores,
     is_admin,
     page_header,
@@ -26,7 +25,6 @@ from app.common import (
     settings,
 )
 from app.map_view import auto_geocode, map_section, map_tab_wanted
-from src.application.documents.deletion import delete_document
 from src.application.ingestion.impacts import run_for_document
 from src.application.ingestion.plan_map import is_plan_document, run_plan_for_document
 from src.application.ingestion.review_graph import build_ingest_graph
@@ -71,8 +69,6 @@ def show_section(van_ban: str, entry: dict[str, str]) -> None:
 
 
 def browse() -> None:
-    if done := st.session_state.pop("deleted_doc", None):
-        st.success(f"Đã xoá {done[0]} khỏi kho ({done[1]} file trên đĩa).")
     stores = get_stores()
     docs = documents()
     if stores is None or not docs:
@@ -92,8 +88,6 @@ def browse() -> None:
     if is_admin():
         st.button("🗑 Xoá tài liệu này", key="delete_doc", on_click=ask_delete_doc,
                   args=(source,), help="Xoá khỏi kho: chunk, biểu đồ, mục lục, file gốc, S3.")
-    if st.session_state.get("doc_to_delete") and is_admin():
-        confirm_delete_doc(st.session_state.doc_to_delete)
 
     labels = ["📑 Mục lục & câu gợi ý", "📊 Biểu đồ"]
     with_map = map_tab_wanted(is_plan_document(doc))
@@ -112,37 +106,6 @@ def document_table(docs: list[dict]) -> list[dict]:
              "Số hiệu": d.get("so_hieu") or "—", "Tên": d.get("ten") or d["source"],
              "Số chunk": d.get("so_chunk") or 0,
              "Ngày nạp": (d.get("indexed_at") or "")[:10] or "—"} for d in docs]
-
-
-def ask_delete_doc(source: str) -> None:
-    st.session_state.doc_to_delete = source
-
-
-@st.dialog("Xoá tài liệu khỏi kho?")
-def confirm_delete_doc(source: str) -> None:
-    st.markdown(f"Sắp xoá **{source}**: mọi chunk, mục lục, câu gợi ý, ma trận tác động, "
-                "file gốc, cache OCR và bản trên S3. Agent sẽ không trích được nữa. "
-                "Không hoàn tác được.")
-    typed = st.text_input("Gõ lại tên file để xác nhận", key="delete_doc_typed",
-                          placeholder=source)
-    yes, no = st.columns(2)
-    if yes.button("Xoá vĩnh viễn", type="primary", key="confirm_delete_doc",
-                  disabled=typed.strip() != source, width="stretch"):
-        if is_admin():  # re-checked on the click itself
-            result = delete_document(source, get_stores().ingest_writer, get_source_files())
-            st.session_state.deleted_doc = (source, len(result.files))
-        close_delete_doc()
-        st.rerun()
-    if no.button("Huỷ", key="cancel_delete_doc", width="stretch"):
-        close_delete_doc()
-        st.rerun()
-
-
-def close_delete_doc() -> None:
-    st.session_state.doc_to_delete = None
-    st.session_state.pop("delete_doc_typed", None)
-    documents.clear()
-    chunks_by_id.clear()
 
 
 def toc_and_suggestions(source: str, doc: dict, van_ban: str) -> None:

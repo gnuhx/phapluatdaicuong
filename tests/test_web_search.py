@@ -84,10 +84,14 @@ def test_official_pages_first_and_others_flagged_as_reference():
     assert "DỮ LIỆU" in out["luu_y"]
 
 
-def test_enough_official_pages_skip_the_open_web():
-    engine = FakeEngine([page(f"https://vbpl.vn/{i}") for i in range(3)], [page("https://x.com")])
-    out = WebResearch(engine, max_pages=3).search("q")
-    assert len(engine.calls) == 1 and len(out["ket_qua_web"]) == 3
+def test_open_web_always_gets_a_place_next_to_official_pages():
+    """State sites return something for any query ("Kubernetes"): they must not fill the list."""
+    engine = FakeEngine([page(f"https://vbpl.vn/{i}") for i in range(4)],
+                        [page(f"https://x{i}.com") for i in range(4)])
+    pages = WebResearch(engine, max_pages=4).search("q")["ket_qua_web"]
+    assert [p["chinh_thuc"] for p in pages] == [True, True, False, False]
+    alone = FakeEngine([page(f"https://vbpl.vn/{i}") for i in range(4)], [])
+    assert len(WebResearch(alone, max_pages=4).search("q")["ket_qua_web"]) == 4  # places reused
 
 
 def test_limits_pages_and_characters():

@@ -1,8 +1,8 @@
 """Researcher: a ReAct agent on LangGraph.
 
     agent --(tool_calls?)--> tools --> agent ... --> answer --> verify --(bad citations,
-                                                                       once)--> answer
-                                                                --> END
+      ^                                                            |     once)--> answer
+      +--(source missing but store / web not searched yet, once)---+---> END
 
 `agent` decides which tool to call next (Thought -> Action), `tools` runs it (Observation).
 When the model stops calling tools, `answer` turns the conversation into a LegalAnswer and
@@ -18,6 +18,8 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 
+from src.application.research.gaps import next_step
+from src.application.research.personas import answer_note, research_note
 from src.application.research.prompts import ANSWER_PROMPT, RETRY_PROMPT, SYSTEM_PROMPT
 from src.application.research.state import ResearchState
 from src.application.research.verify import current_turn, seen_ids, seen_pages, today
@@ -33,14 +35,16 @@ def build_researcher(llm: BaseChatModel, tools: list[BaseTool], chunks: ChunkSto
                      checkpointer: BaseCheckpointSaver | None = None):
     model = llm.bind_tools(tools)
     writer = llm.with_structured_output(AnswerDraft, include_raw=True)
+    tool_names = {t.name for t in tools}
 
     def agent(state: ResearchState) -> dict:
-        reply = model.invoke([SystemMessage(SYSTEM_PROMPT), *state["messages"]])
+        system = SYSTEM_PROMPT + research_note(state.get("vai")) + (state.get("hint") or "")
+        reply = model.invoke([SystemMessage(system), *state["messages"]])
         return {"messages": [reply]}
 
     def answer(state: ResearchState) -> dict:
         messages = without_pending_calls(state["messages"])
-        prompt = ANSWER_PROMPT
+        prompt = ANSWER_PROMPT + answer_note(state.get("vai"))
         if state.get("feedback"):
             prompt += "\n\n" + state["feedback"]
         out = writer.invoke([SystemMessage(SYSTEM_PROMPT), *messages, HumanMessage(prompt)])
@@ -50,18 +54,24 @@ def build_researcher(llm: BaseChatModel, tools: list[BaseTool], chunks: ChunkSto
 
     def verify(state: ResearchState) -> dict:
         draft = AnswerDraft(**state["draft"])
+        if more := next_step(state["messages"], [*draft.can_them_nguon, *draft.van_ban_thieu],
+                             tool_names, state.get("asked")):
+            return {**more, "answer": None, "feedback": None}
         result = check(draft, chunks, seen_ids(state["messages"]))
         attempts = state.get("attempts") or 0
         if not result.ok and attempts < MAX_REWRITES:
             problems = "; ".join(f"{k} ({v})" for k, v in result.problems.items())
             return {"attempts": attempts + 1,
-                    "feedback": RETRY_PROMPT.format(problems=problems), "answer": None}
+                    "feedback": RETRY_PROMPT.format(problems=problems), "answer": None,
+                    "hint": None}
         final = finalize(draft, result, seen_pages(state["messages"]), today())
-        return {"answer": final.model_dump(), "feedback": None,
+        return {"answer": final.model_dump(), "feedback": None, "hint": None,
                 "messages": [AIMessage(final.tom_tat)]}
 
     def after_verify(state: ResearchState) -> str:
-        return END if state.get("answer") else "answer"
+        if state.get("answer"):
+            return END
+        return "agent" if state.get("hint") else "answer"
 
     graph = StateGraph(ResearchState)
     graph.add_node("agent", agent)
@@ -72,7 +82,7 @@ def build_researcher(llm: BaseChatModel, tools: list[BaseTool], chunks: ChunkSto
     graph.add_conditional_edges("agent", route_after_agent("answer"), ["tools", "answer"])
     graph.add_edge("tools", "agent")
     graph.add_edge("answer", "verify")
-    graph.add_conditional_edges("verify", after_verify, ["answer", END])
+    graph.add_conditional_edges("verify", after_verify, ["agent", "answer", END])
     return graph.compile(checkpointer=checkpointer)
 
 
@@ -95,14 +105,15 @@ def without_pending_calls(messages: list) -> list:
     return messages[:-1] if getattr(messages[-1], "tool_calls", None) else list(messages)
 
 
-def new_turn(question: str, history: list | None = None) -> dict:
+def new_turn(question: str, history: list | None = None, vai: str | None = None) -> dict:
     """Input for one user question (resets per-turn fields when a checkpointer is used).
 
     `history` seeds earlier turns (question + short answer) when the checkpointer has no
     state for this thread, e.g. a conversation reopened after the app restarted.
     """
     return {"messages": [*(history or []), HumanMessage(question)], "draft": None,
-            "answer": None, "attempts": 0, "feedback": None, "usage": None}
+            "answer": None, "attempts": 0, "feedback": None, "usage": None, "hint": None,
+            "asked": None, "vai": vai}
 
 
 def _fallback(messages) -> AnswerDraft:

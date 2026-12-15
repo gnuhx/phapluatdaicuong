@@ -35,7 +35,8 @@ def ui(monkeypatch):
         drafts=[draft(("Người từ đủ 16 tuổi chịu TNHS", [K1]), nhan_dinh=["Nhận định thử"])
                 for _ in range(3)])
 
-    def agent(mode, fusion, k):
+    def agent(mode, fusion, k, web=False):
+        repo.web = web
         from src.application.research.multi_agent import build_multi_agent
         from src.application.research.single_agent import build_researcher
         from src.infrastructure.tools.langchain_tools import make_tools
@@ -87,7 +88,7 @@ def test_question_runs_agent_shows_steps_answer_and_saves(ui):
     assert "Theo tài liệu trong kho" in page and "Người từ đủ 16 tuổi chịu TNHS [1]" in page
     assert any("Nhận định" in i.value for i in at.info)
     assert not at.warning  # empty "Cần thêm nguồn" block is hidden
-    assert [e.label for e in at.expander] == ["[1] Điều 12 khoản 1 · 100/2015/QH13"]
+    assert [e.label for e in at.main.expander] == ["[1] Điều 12 khoản 1 · 100/2015/QH13"]
     assert at.status[0].label.startswith("Quá trình suy luận · 3 lần gọi LLM · 1 lần gọi tool")
     assert any(b.label == f"💬 {conv['title']}" for b in at.sidebar.button)  # history
 
@@ -244,6 +245,38 @@ def test_multi_agent_mode_shows_three_boxes_and_handoff_json(ui):
     assert conv["messages"][1]["meta"]["mode"] == "multi"
 
 
+def test_web_is_off_by_default_and_the_answer_button_turns_it_on_once(ui, monkeypatch):
+    repo, store, model = ui
+    common = importlib.import_module("app.common")
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    web = at.sidebar.toggle(key="web")
+    assert web.value is False and web.disabled  # no key: cannot be switched on
+
+    monkeypatch.setattr(common, "settings", Settings(_env_file=None, tavily_api_key="k"))
+    for d in model.drafts:
+        d.can_them_nguon = ["Bộ luật Dân sự"]
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.chat_input[0].set_value("Câu 1?").run()
+    assert not at.exception and repo.web is False
+    next(b for b in at.button if "trên internet" in b.label).click().run()
+    assert not at.exception and repo.web is True
+    assert at.sidebar.toggle(key="web").value is False
+    at.chat_input[0].set_value("Câu 3?").run()
+    assert repo.web is False  # only that one question
+    at.sidebar.toggle(key="web").set_value(True).run()
+    at.chat_input[0].set_value("Câu 4?").run()
+    assert repo.web is True
+    (conv,) = store.rows.values()
+    assert [m["meta"]["web"] for m in conv["messages"] if m["role"] == "assistant"] == [
+        False, True, False, True]
+
+
+def test_loaded_documents_are_in_a_collapsed_list(ui):
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    box = next(e for e in at.sidebar.expander if "Văn bản đã nạp (1)" in e.label)
+    assert not box.proto.expanded and "100/2015/QH13" in box.caption[0].value
+
+
 def test_fusion_toggle_and_top_k_reach_the_agent(ui):
     repo, _, _ = ui
     at = AppTest.from_file(APP, default_timeout=30).run()
@@ -330,6 +363,31 @@ def test_only_admin_can_delete_a_document_after_typing_its_name(ui, monkeypatch)
     assert not at.exception
     assert deleted == ["blhs.pdf"] and "blhs.pdf" not in repo.doc_rows and not repo.chunks
     assert any("Đã xoá blhs.pdf" in s.value for s in at.success)
+
+
+def test_delete_a_document_from_the_sidebar_list(ui, monkeypatch):
+    repo, _, _ = ui
+    common = importlib.import_module("app.common")
+
+    class Files:
+        def delete(self, source):
+            return []
+
+    monkeypatch.setattr(common, "get_source_files", lambda: Files())
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    assert at.sidebar.button(key="del_doc|blhs.pdf").disabled
+    assert any("ADMIN_TOKEN" in c.value for c in at.sidebar.caption)  # says how to unlock it
+
+    monkeypatch.setattr(common, "settings", Settings(_env_file=None, admin_token="s3cret"))
+    at.run()
+    assert at.sidebar.button(key="del_doc|blhs.pdf").disabled  # token set, not typed yet
+    at.sidebar.text_input(key="admin_input").set_value("s3cret").run()
+    at.sidebar.button(key="del_doc|blhs.pdf").click().run()  # still on the chat page
+    at.text_input(key="delete_doc_typed").set_value("blhs.pdf").run()
+    at.button(key="confirm_delete_doc").click().run()
+    assert not at.exception and "blhs.pdf" not in repo.doc_rows and not repo.chunks
+    assert any("Đã xoá blhs.pdf" in x.value for x in at.success)
+    assert any("Văn bản đã nạp (0)" in e.label for e in at.sidebar.expander)
 
 
 def test_old_answer_citing_a_deleted_document_says_so(ui):

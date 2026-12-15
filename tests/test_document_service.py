@@ -5,7 +5,7 @@ import json
 import pytest
 
 from src.application.documents.document_service import DocumentError, DocumentService, parse_path
-from src.domain.models import Chunk
+from src.domain.models import Chunk, SearchHit
 from src.infrastructure.tools.langchain_tools import make_tools
 from tests.conftest import FakeEmbedder, FakeStores
 
@@ -145,6 +145,21 @@ def test_named_document_ignores_guessed_type_filters(service):
 def test_wrong_type_filter_falls_back_to_unfiltered(service):
     hits = service.search_documents("giờ làm", loai_van_ban="NGHỊ ĐỊNH")
     assert hits  # nothing matches the filter, so it searches everything
+
+
+def test_guessed_field_never_hides_a_better_document(service):
+    """Seen live: "làm việc từ xa" + linh_vuc="lao động" hid the IT policy, and a law whose
+    field was never filled in (None) was never found at all."""
+    class Scored:
+        def search(self, vector, k, filters=None):
+            rows = [("LLD", "lao động", .60), ("ATTT", None, .80), ("LLD2", "lao động", .58)]
+            hits = [SearchHit(Chunk(i, i, {"path": [i]}), score) for i, field, score in rows
+                    if not filters or filters.get("linh_vuc") == field]
+            return sorted(hits, key=lambda h: -h.score)[:k]
+
+    service.chunks = Scored()
+    found = [h["id"] for h in service.search_documents("từ xa", linh_vuc="lao động", k=2)]
+    assert found == ["ATTT", "LLD"]
 
 
 def test_article_number_in_query_returns_that_article_first(service):

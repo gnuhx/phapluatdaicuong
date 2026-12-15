@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     # web_search tool (D-032): no key -> the tool is not offered, the agent uses the store only
     tavily_api_key: SecretStr | None = None
     web_domains: str = "vbpl.vn,gov.vn,chinhphu.vn,quochoi.vn"  # official sources, comma list
-    web_max_pages: int = 3
+    web_max_pages: int = 4
     web_max_chars: int = 3000  # per page, after cleaning
     # VietMap (Sprint 8, D-035). The tile key IS sent to the browser (style.json needs it):
     # restrict it by HTTP referer on VietMap's "Manage API Key" page. The services key
